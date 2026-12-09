@@ -165,28 +165,33 @@
 
   <section class="tb-pane" data-pane="explore" hidden>
     <div class="tb-ex">
-      <aside class="tb-card tb-ex-tree">
-        <input id="ex-q" class="tb-ex-q" type="search" placeholder="Filter telemetry and commands" autocomplete="off">
-        <div id="ex-list" class="tb-ex-list"></div>
-      </aside>
-      <div class="tb-ex-right">
-        <div class="tb-card tb-plot-card">
-          <div class="tb-card-head tb-plot-head">
-            <b>Plot</b>
+      <section class="tb-card tb-ex-col tb-ex-cmdcol" aria-label="Commands">
+        <div class="tb-card-head tb-ex-colhead"><b>Commands</b><span class="tb-dim">Pick one, fill in its parameters, and send it.</span></div>
+        <div id="ex-cmd-panel" class="tb-ex-cmdpanel" aria-live="polite"></div>
+        <input id="ex-cq" class="tb-ex-q" type="search" placeholder="Filter commands" autocomplete="off">
+        <div id="ex-cmds" class="tb-ex-list tb-ex-cmdlist"></div>
+      </section>
+      <section class="tb-card tb-ex-col tb-ex-tlmcol" aria-label="Telemetry">
+        <div class="tb-card-head tb-ex-colhead"><b>Telemetry</b><span class="tb-dim">Live values. Tick a point to plot it.</span>
+          <button class="btn tb-plot-toggle" id="plot-toggle" aria-expanded="false" aria-controls="plot-pop"><span class="tb-chev" aria-hidden="true">▸</span>Plot<span class="tb-count" id="plot-n"></span></button>
+        </div>
+        <div class="tb-plot-pop" id="plot-pop" hidden>
+          <div class="tb-plot-head">
             <span class="tb-legend" id="plot-legend"></span>
             <span class="seg" id="plot-stack" title="A lane per point, or points with the same unit on one lane"><button data-v="lanes">Lanes</button><button data-v="unit">Overlay by unit</button></span>
             <span class="seg" id="plot-win"><button data-v="30">30 s</button><button data-v="120">2 min</button><button data-v="600">10 min</button></span>
             <button class="btn" id="plot-pause">Pause</button>
             <button class="btn btn-plain" id="plot-clear">Clear</button>
           </div>
-          <div class="tb-plot-wrap" id="plot-wrap"><canvas id="plot"></canvas><div class="tb-plot-tip" id="plot-tip" hidden></div><div class="tb-plot-empty" id="plot-empty">Tick telemetry on the left to plot it. Points with the same unit share a lane; text points like a state draw as a band.</div></div>
+          <div class="tb-plot-wrap" id="plot-wrap"><canvas id="plot"></canvas><div class="tb-plot-tip" id="plot-tip" hidden></div><div class="tb-plot-empty" id="plot-empty">Tick a point below to plot it. Points with the same unit can share a lane; text points like a state draw as a band.</div></div>
           <div class="tb-plot-foot">
             <label>Sample <select class="tb-select" id="plot-rate"><option value="1">1 Hz</option><option value="5">5 Hz</option><option value="10" selected>10 Hz</option><option value="20">20 Hz</option></select></label>
             <span class="tb-dim" id="plot-stats"></span>
           </div>
         </div>
-        <div class="tb-card tb-ex-detail" id="ex-detail"></div>
-      </div>
+        <input id="ex-tq" class="tb-ex-q" type="search" placeholder="Filter telemetry" autocomplete="off">
+        <div id="ex-tlm" class="tb-ex-list"></div>
+      </section>
     </div>
   </section>
 

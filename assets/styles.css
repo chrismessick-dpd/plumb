@@ -271,11 +271,39 @@ button.tb-skind:hover { background: var(--hair); text-decoration: underline; tex
 .tb-sent code { font-size: 11.5px; }
 
 /* Telemetry and commands */
-.tb-ex { display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); gap: 14px; align-items: start; }
-@media (max-width: 860px) { .tb-ex { grid-template-columns: minmax(0, 1fr); } }
-.tb-ex-tree { position: sticky; top: 70px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; overflow: hidden; }
-.tb-ex-q { margin: 10px; font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--hair-2); background: var(--bg); color: var(--text); }
-.tb-ex-list { overflow: auto; padding: 0 6px 10px; }
+.tb-ex { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 14px; align-items: start; }
+/* The page scrolls; the open plot stays pinned under the toolbar while the telemetry list scrolls beneath it. */
+.tb-ex-col { min-width: 0; }
+.tb-ex-colhead { flex-wrap: wrap; flex: none; }
+.tb-ex-colhead b { font-size: 14px; }
+.tb-ex-colhead .tb-dim { font-size: 12px; }
+.tb-card-head .tb-plot-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; font-size: 12.5px; }
+.tb-plot-toggle .tb-chev { display: inline-block; width: 10px; transition: transform 0.15s; }
+.tb-plot-toggle.on .tb-chev { transform: rotate(90deg); }
+.tb-plot-toggle.on { background: var(--accent-soft); }
+.tb-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--hair-2); font: 600 11px var(--mono); text-align: center; }
+.tb-count:empty { display: none; }
+.tb-plot-pop { position: sticky; top: 56px; z-index: 3; background: var(--bg-elev); border-bottom: 1px solid var(--hair); box-shadow: 0 6px 10px -8px rgba(0, 0, 0, 0.35); }
+.tb-plot-pop[hidden] { display: none; }
+@media (max-width: 900px) { .tb-ex { grid-template-columns: minmax(0, 1fr); } .tb-plot-pop { position: static; box-shadow: none; } }
+.tb-ex-none { padding: 12px; margin: 0; }
+/* Commands: the sender panel on top, sized to its command, and the list below scrolling by itself. */
+.tb-ex-cmdcol { position: sticky; top: 70px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; }
+.tb-ex-cmdpanel { flex: none; max-height: 60%; overflow: auto; padding: 10px 14px 12px; border-bottom: 1px solid var(--hair); background: var(--bg); }
+.tb-ex-cmdpanel .tb-ex-none { padding: 2px 0; }
+.tb-ex-cmdpanel .tb-dt td:first-child { width: 96px; }
+.tb-ex-cmdpanel .tb-dt td:nth-child(2) { white-space: nowrap; color: var(--text-2); font-size: 12px; }
+.tb-ex-cmdpanel .tb-pin, .tb-ex-cmdpanel .tb-select { width: 100%; box-sizing: border-box; }
+.tb-ex-cmdpanel code { overflow-wrap: anywhere; }
+.tb-ex-cmdcol .tb-ex-q { flex: none; }
+.tb-ex-cmdlist { flex: 1 1 auto; min-height: 120px; overflow: auto; }
+@media (max-width: 900px) { .tb-ex-cmdcol { position: static; max-height: none; } .tb-ex-cmdpanel { max-height: none; } .tb-ex-cmdlist { max-height: 50vh; } }
+.tb-ex-open { margin: 2px 0 8px 24px; padding: 8px 10px; border-left: 2px solid var(--accent); background: var(--bg); border-radius: 0 8px 8px 0; }
+.tb-ex-open .tb-dt td:first-child { width: 110px; }
+.tb-ex-open .tb-pin, .tb-ex-open .tb-select { width: 100%; box-sizing: border-box; }
+.tb-lim { font-style: normal; padding: 0 3px; border-radius: 3px; margin-right: 2px; }
+.tb-ex-q { display: block; box-sizing: border-box; width: calc(100% - 20px); margin: 10px; font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--hair-2); background: var(--bg); color: var(--text); }
+.tb-ex-list { padding: 0 6px 10px; }
 .tb-ex-t { margin-bottom: 8px; }
 .tb-ex-t.off { opacity: 0.55; }
 .tb-ex-th { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 8px 6px 2px; }
@@ -283,8 +311,8 @@ button.tb-skind:hover { background: var(--hair); text-decoration: underline; tex
 .tb-ex-th span { font-size: 12px; color: var(--text-2); }
 .tb-ex-th .tb-dim { flex-basis: 100%; font-size: 11px; }
 .tb-ex-sec { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); padding: 6px 6px 2px; }
-.tb-ex-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 26px; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
-.tb-ex-row.cmd { grid-template-columns: 18px auto minmax(0, 1fr); }
+.tb-ex-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 26px 12px; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.tb-ex-row.cmd { grid-template-columns: 14px auto minmax(0, 1fr); }
 .tb-ex-row:hover { background: var(--hair); }
 .tb-ex-row.sel { background: var(--accent-soft); }
 .tb-ex-row input { margin: 0; cursor: pointer; accent-color: var(--accent); }
@@ -296,10 +324,11 @@ button.tb-skind:hover { background: var(--hair); text-decoration: underline; tex
 .st-ok { color: var(--pass); }
 .st-yellow { color: var(--text); background: var(--warn-hatch), var(--warn-soft); }
 .st-red { color: var(--issue); background: var(--issue-hatch), var(--issue-soft); }
-.tb-ex-right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.tb-plot-head { flex-wrap: wrap; }
-.tb-plot-head .btn { margin-left: 0; }
-.tb-plot-head #plot-stack { margin-left: auto; }
+.tb-plot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; font-size: 13px; }
+.tb-plot-head .btn { margin-left: 0; padding: 2px 8px; font-size: 12px; }
+.tb-plot-head .tb-legend { order: 9; flex-basis: 100%; }
+.tb-plot-head .tb-legend:empty { display: none; }
+.tb-plot-head #plot-clear { margin-left: auto; }
 .tb-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 11.5px var(--mono); color: var(--text-2); }
 .tb-lg { display: inline-flex; align-items: center; gap: 5px; }
 .tb-lg button { border: none; background: none; color: var(--text-3); cursor: pointer; padding: 0 2px; font-size: 13px; }
@@ -311,8 +340,6 @@ button.tb-skind:hover { background: var(--hair); text-decoration: underline; tex
 .tb-plot-tip { position: absolute; pointer-events: none; background: var(--bg-elev); box-shadow: var(--shadow-lg); border-radius: 8px; padding: 6px 9px; font: 11.5px/1.5 var(--mono); white-space: nowrap; z-index: 2; }
 .tb-plot-tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .tb-plot-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--hair); font-size: 12px; color: var(--text-2); }
-.tb-ex-detail { padding: 12px 14px; }
-.tb-ex-hint { margin: 0; }
 .tb-dh { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
 .tb-dh b { font: 700 15px var(--mono); }
 .tb-dh .btn { margin-left: auto; padding: 4px 12px; font-size: 12.5px; }
@@ -403,3 +430,7 @@ button.tb-skind:hover { background: var(--hair); text-decoration: underline; tex
 .tb-empty-btns { display: flex; gap: 8px; margin-top: 14px; }
 @media (max-width: 600px) { .tb-sheet .tb-ff { grid-template-columns: 1fr; } .tb-sheet-note { margin-left: 0; } }
 .tb-sheet p { font: inherit; margin: 0; }
+
+/* The bench bridge: a CAN target's stop, the one solid red button (labeled and marked, not color alone) */
+.tb-stop { margin-left: auto; margin-right: 8px; padding: 2px 10px; font-size: 12px; font-weight: 700; color: #fff; background: var(--issue, #c62828); border-color: transparent; }
+.tb-stop:hover { filter: brightness(1.1); }

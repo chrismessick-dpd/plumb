@@ -83,6 +83,7 @@ The bridge picks a driver from each target's `interface` line:
 | `interface lan HOST:PORT scpi` | SCPI over a plain TCP socket (port 5025 on most instruments). A command whose wire text ends in `?`, or that has `-> name`, reads one line back; a telemetry point's query is sent and its answer read. |
 | `interface serial PORT BAUD line` | A text line out, and a text line back for a query or a command with `-> name`. |
 | `interface serial PORT json-crc16 [k=v …]` | A device that streams `{JSON}|CRC` lines (CRC-16/CCITT-FALSE, in hex). See below. |
+| `interface usb gsusb [SERIAL][/CHANNEL] [NOMINAL/DATA] [stale=2.5s] [send=on]` | A board on a CAN FD bus, through a gs_usb (candleLight) USB-CAN adapter. See *CAN targets* below. |
 | anything else (`usb usbtmc`, `usb sigrok`, `bridge …`) | Not yet. The target reads as unreachable and its tests skip, saying why. |
 
 `PORT` is a COM port, `usb VID:PID` (found among the connected devices by its USB IDs), or a pyserial URL such
@@ -143,6 +144,75 @@ fresh line, then fails with "No telemetry". `wait until` keeps polling through t
 device drops off USB (a restart, a power cycle), the reader forgets everything it had and reopens the port as soon
 as the device is back. A command waits up to 3 s for it to come back.
 
+### CAN targets
+
+A board on a CAN FD bus is a target like any other. The bridge opens a gs_usb (candleLight) USB-CAN adapter with
+pyusb and its bundled libusb (no driver or library to install by hand), so the bridge owns the adapter while it's
+connected: close any browser tab or tool that holds it (only one program can claim it). The code is
+`bridge/plumb_bridge/can.py`; the tests are `bridge/tests/test_can.py`, against a simulated adapter and node
+(`sims.FakeGsUsb`, `sims.ThermostatNode`). It began as a page-side prototype over WebUSB (2026-12-08); Chris moved it
+to the bridge (2026-12-09) so the bridge, not a tab, sends commands, and a closed tab can't leave a load on.
+
+**The interface line.**
+
+| Part | What it means |
+| --- | --- |
+| `SERIAL` | The adapter's USB serial number. Leave it out to use the only adapter attached. `sim` is a simulated adapter with the made-up thermostat relay node on it, for trying a bench with no hardware. |
+| `/CHANNEL` | The adapter channel, 0 by default. |
+| `NOMINAL/DATA` | Arbitration and data bit rates, 1 Mbit/s and 2 Mbit/s by default. CAN FD with bit-rate switching is always on. |
+| `stale=` | How old the latest frame may be before a point reads as no answer (2.5 s by default). |
+| `send=on` | The target may send commands. Without it, it only listens, and every send is refused. |
+
+Opening the adapter follows candleLight: the host format; DEVICE_CONFIG; BT_CONST and BT_CONST_EXT (the clock and
+limits); an exact timing solved from the adapter's clock with an 80 % sample point and SJW equal to phase seg 2 (a
+40 MHz clock gives 40 tq at 1 Mbit/s and 20 tq at 2 Mbit/s); reset, nominal timing, data timing; then start in FD
+mode. The channel runs in normal mode, so it ACKs the board. Opening also drops what the adapter held from before:
+a bench board's candleLight adapter released frames heard after the previous close in a burst right after the next start (seen
+2026-12-09: a heartbeat counter from the last session arrived first, so `count` and `age` lied for a moment). So the
+queue is drained before the start, and everything arriving in the first 50 ms after it is dropped; a real frame
+dropped there comes round again in its next cycle. An adapter that isn't on USB yet (a board the bench supply
+powers) is waited for, as a JSON device is: its chip shows waiting, and the bridge keeps looking.
+
+**Points name a frame and a field.** A CAN board streams, so the bridge keeps the latest frame of every id; a read
+costs nothing and never waits. `telemetry NAME UNIT "can ID QUERY"`, where ID is the arbitration id in hex (up to
+0x7FF standard, above extended) and QUERY is one of:
+
+| Query | Reads |
+| --- | --- |
+| `age` | seconds since the latest frame with that id (never stale) |
+| `count` | frames with that id since the adapter opened |
+| `byte N [MODS]` | byte N of the payload |
+| `pb F[.G…][[i]] [AS] [MODS]` | field F of the payload read as protobuf, nested by `.G`; `[i]` is entry i of a repeated field, packed or not; AS is nothing (unsigned), `sint` (zigzag), `bit N`, `enum A|B|C`, `text`, or `hex` |
+
+MODS, in any order after the field:
+
+| Mod | What it does |
+| --- | --- |
+| `÷D`, `×D` | scale a number (`×0.001` for a raw value in mV, shown in V) |
+| `when F[.G]=V` | take the value only from frames whose field F[.G] is V (an absent field reads 0), and hold it between them: for a frame that pages its contents, one page per frame. The held value goes stale like a frame does. |
+| `invalid N` | the raw value N means no reading: it reads as no answer, not as a number |
+
+Give a point its base unit and scale into it (`telemetry current0 A "can 0x0B3 pb 9.3[0] when 9.2=0 ×0.0025 invalid
+4095"`), so a check like `check NODE.current0 < 500 mA` compares like with like.
+
+Protobuf is read without a schema: a payload is read as sent, else trimmed of trailing zeros, else grown back a byte
+at a time (CAN FD pads to the next length); an absent field reads 0; unknown fields are skipped.
+
+**Commands.** `command NAME params "can ID pb F=V … [echo …] [confirm] [stop]"`. Fields: `F=V` unsigned, `Fs=V`
+zigzag, `F=#seq` the next sequence number, `{param}` a parameter. A frame goes out as CAN FD with bit-rate switching,
+and the send waits up to 1 s for the adapter's echo (the frame reached the bus).
+- **Echo.** `echo ID seq F result F enum A|B|C ok B [cause F enum …]` names the state frame the board answers in:
+  `#seq` is one past the seq it last published, the command waits up to 1 s for the frame carrying it, and returns the
+  result's name (`DONE · seq 7`) or fails with the result and cause (`REFUSED (cause: not_running) · seq 7`).
+- **Several frames.** Join them with `then`: in order, each waiting for its echo; the first refusal stops the rest.
+- **`confirm`**: the bridge asks the operator before every send, showing the frames (`Send NODE.relay_on? It sends
+  0xE3 [080210021802]`), in the page's dialog, from a test step or a hand command alike. Cancel sends nothing.
+- **`stop`**: never asks. A target's stop commands with no parameters are the page's red **■ Stop** button on its
+  Bench card, which the bridge sends at once, even while a test runs (`stop` message).
+
+**Hand commands** from the Bench and Telemetry tabs go through the bridge as before; each runs on its own, so a
+command waiting on the operator never holds up the answer, or a Stop.
+
 ## Kept in step with the page
 
 `bridge/plumb_bridge/lang.py` is a line-for-line port of the page's parser. `tests/conformance/corpus.json`
@@ -156,11 +226,13 @@ test page.**
 
 - `python -m pytest bridge/tests`: CRC, the SCPI and JSON drivers against the simulators (a restart and
   reconnect too), and the runner's rules (cleanup order, `call`, `$name`, `todo`, operator steps, Python steps,
-  Abort running cleanup, an unreachable target skipping). Run it with a Python that has pytest; the bridge's own
-  `.venv` doesn't.
+  Abort running cleanup, an unreachable target skipping), and CAN (`test_can.py`: bit timing, host frames,
+  protobuf with padding, the point and command language, and runs against the simulated adapter: echoes, refusals,
+  confirm yes and no, two-frame commands, listen-only, and an unplugged adapter coming back). 18 tests. Run it with a
+  Python that has pytest; the bridge's own `.venv` doesn't.
 - `bridge/.venv/Scripts/python bridge/tests/server_check.py`: the WebSocket side as the page uses it, against the
   simulators (origin and pairing refusals, a script's `log()` reaching the page, Abort during an operator question,
-  and a page that disconnects mid-run and comes back). 13 checks.
+  a CAN target's stop going out mid-test, and a page that disconnects mid-run and comes back). 17 checks.
 - `tests/test.html`: the page's sync tests and the conformance check.
 
 Everything so far has run against simulators only (the hosted page has paired with a real bridge, with no targets

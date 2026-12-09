@@ -36,9 +36,17 @@ def check(path):
     print('%s: %d targets, %d tests' % (name, len(d['targets']), len(tree['tests'])))
     for e in d['errors']:
         print('  definitions line %d: %s' % (e['line'], e['msg']))
+    from .can import CanTarget
+    bad = 0
+    for t in d['targets'].values():
+        iface = t.get('iface') or {}
+        if iface.get('type') == 'usb' and (iface.get('parts') or [''])[0] == 'gsusb':
+            for msg in CanTarget(t['name'], iface['parts'], open_device=lambda: None).check(t):
+                print('  %s: %s' % (t['name'], msg))
+                bad += 1
     for idx, msgs in sorted(issues.items()):
         print('  script line %d: %s (%s)' % (idx + 1, '; '.join(msgs), tree['lines'][idx]['text']))
-    return 1 if d['errors'] or issues else 0
+    return 1 if d['errors'] or issues or bad else 0
 
 
 def run(path, argv):

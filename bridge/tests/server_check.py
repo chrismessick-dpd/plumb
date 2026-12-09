@@ -69,6 +69,11 @@ target MAIN "Board"
 target LATER "A board not on USB yet"
   interface serial socket://127.0.0.1:1 json-crc16
   telemetry state - "field state"
+target NODE "A CAN node on the simulated adapter"
+  interface usb gsusb sim send=on
+  telemetry mode - "can 0x0A3 pb 2 enum IDLE|RUN"
+  command run "can 0x0E3 pb 1=#seq 2=4 echo 0x0A3 seq 1 result 4 enum NONE|DONE|REFUSED ok DONE"
+  command stop "can 0x0E3 pb 1=#seq 2=1 echo 0x0A3 seq 1 result 4 enum NONE|DONE|REFUSED ok DONE stop"
 ''' % (psu.port, dev.port)
     script = '''suite S
   group G
@@ -80,6 +85,10 @@ target LATER "A board not on USB yet"
       ask "Waiting forever?"
       cleanup
         PSU.output off
+    test S-01 Stopped mid-test
+      wait until NODE.mode == "IDLE" within 3 s
+      NODE.run
+      wait 3 s
     test D-01 Survives a disconnect
       wait 2 s
       ask "Still there?"
@@ -119,6 +128,16 @@ target LATER "A board not on USB yet"
         ok(end and end['results'].get('A-01') == 'aborted', 'Abort ends a test waiting on a question', end)
         ok(any(m['type'] == 'ask-done' and m['id'] == ask['id'] for m in seen), 'the page is told the question is gone')
         ok(any(m['type'] == 'log' and 'OUTP off' in m['text'] for m in seen) and not psu.on, 'its cleanup ran')
+
+        ok(loaded.get('stops') == {'NODE': ['stop']}, "the page is told which commands are a target's stop", loaded.get('stops'))
+        await ws.send(json.dumps({'type': 'run', 'ids': ['S-01'], 'hash': loaded['hash']}))
+        await recv_until(ws, lambda m: m['type'] == 'log' and m['text'].startswith('NODE →'))   # NODE.run went out
+        await ws.send(json.dumps({'type': 'stop', 'id': 7, 'target': 'NODE'}))
+        res, _ = await recv_until(ws, lambda m: m['type'] == 'command-result' and m['id'] == 7)
+        ok(res and 'DONE' in str(res.get('value')), 'Stop goes out while a test is running', res)
+        ok(b.run_task is not None and not b.run_task.done(), 'the test was still running when it did')
+        end, _ = await recv_until(ws, lambda m: m['type'] == 'run' and m['state'] == 'ended')
+        ok(end and end['results'].get('S-01') == 'pass', 'and the test carries on', end)
 
         await ws.send(json.dumps({'type': 'run', 'ids': ['D-01'], 'hash': loaded['hash']}))
         await recv_until(ws, lambda m: m['type'] == 'test' and m['result']['verdict'] == 'running')

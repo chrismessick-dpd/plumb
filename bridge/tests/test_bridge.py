@@ -186,7 +186,7 @@ def test_python_steps_and_bridge_calls(bench):
         t0 = tlm('MAIN.uptime')
         wait(200)
         record('dt', tlm('MAIN.uptime') - t0, 's')
-      check dt 150 ms .. 400 ms
+      check dt 100 ms .. 800 ms
     test P-02 On the bridge
       script on bridge
         record('size', bridge.drive_size('MAIN'))

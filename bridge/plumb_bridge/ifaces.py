@@ -192,7 +192,7 @@ class JsonCrc:
         self.ser, self.thread, self.stop = None, None, threading.Event()
         self.lock, self.cond = threading.Lock(), threading.Condition()
         self.fields, self.at, self.streams, self.acks = {}, 0.0, {}, {}
-        self.next_id, self.bad_frames, self.reconnects, self.wlock = 1, 0, 0, threading.Lock()
+        self.next_id, self.bad_frames, self.reconnects, self.wlock = 1, 0, 0, threading.RLock()
         self.connected = False
 
     def open(self):
@@ -214,7 +214,8 @@ class JsonCrc:
         self._drop()
 
     def _drop(self):
-        s, self.ser = self.ser, None
+        with self.wlock:                     # never mid-write: a command's write and this close can't interleave
+            s, self.ser = self.ser, None
         if s:
             try:
                 s.close()
@@ -268,16 +269,18 @@ class JsonCrc:
 
     def _send(self, obj):
         deadline = time.monotonic() + self.RECONNECT_WAIT
-        while self.ser is None and time.monotonic() < deadline:
-            time.sleep(0.02)
-        with self.wlock:
-            if self.ser is None:
+        while True:
+            with self.wlock:
+                if self.ser is not None:
+                    try:
+                        self.ser.write(frame(obj))
+                        return
+                    except Exception as e:
+                        self._drop()
+                        raise BridgeError('%s: %s' % (self.port, e)) from None
+            if time.monotonic() >= deadline:
                 raise BridgeError('%s is not connected' % self.port)
-            try:
-                self.ser.write(frame(obj))
-            except Exception as e:
-                self._drop()
-                raise BridgeError('%s: %s' % (self.port, e)) from None
+            time.sleep(0.02)
 
     @staticmethod
     def _value(v):
@@ -373,4 +376,7 @@ def make(target, station=None):
             port = addr or parts[0]
             baud = int(parts[1]) if len(parts) > 2 and parts[1].isdigit() else 115200
             return SerialLine(port, baud)
+    if kind == 'usb' and parts[:1] == ['gsusb']:
+        from .can import CanTarget
+        return CanTarget(target['name'], parts, telemetry=target.get('telemetry'))
     raise BridgeError('%s: this bridge has no driver for "interface %s" yet' % (target['name'], iface['text'].strip()))

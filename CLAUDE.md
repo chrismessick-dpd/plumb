@@ -29,7 +29,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   page on `ws://127.0.0.1:47615` (Origin allowlist plus a pairing code in `bridge/.pairing`). `plumb_bridge/lang.py`
   is a line-for-line port of the page's parser; `runner.py` of its runner; `ifaces.py` has SCPI over LAN, serial
   lines, and the JSON + CRC device; `sims.py` a SCPI supply and a JSON + CRC thermostat board; `server.py` the
-  WebSocket; `cli.py` `serve`, `run`, `check`, `sim`, `conformance`. Tests: `python -m pytest bridge/tests` (9).
+  WebSocket; `cli.py` `serve`, `run`, `check`, `sim`, `conformance`. Tests: `python -m pytest bridge/tests` (18).
   Everything is in `docs/bridge.md`. **A step-language change goes into both parsers**, then `python -m
   plumb_bridge conformance` (from `bridge/`) and the test page. The page's side (`BR`, `brConnect`, `brMsg` in
   `app.js`): the bench panel's Bridge row connects and pairs; while connected, Run goes to the bridge, and its
@@ -37,6 +37,15 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   Bench and Telemetry tabs read the bridge's live values (`liveRead`, the `watch` message) and send commands through
   it (`brCommand`); `attached(name)` is the bridge's reach while connected. A page another page displaced stops (close
   code 4000) instead of taking the bridge back. Chrome asks once to allow local network access for the hosted page.
+  **CAN targets** (2026-12-09, Chris: move the page-side prototype's CAN into the bridge, abandon its WebUSB interface):
+  `interface usb gsusb …` targets through a gs_usb adapter, opened by `bridge/plumb_bridge/can.py` with pyusb and the
+  bundled libusb (`libusb-package`; both pinned in `requirements.txt`). Points `"can ID age|count|byte N|pb F[.G] …"`,
+  commands `"can ID pb F=V … echo … then … confirm stop"`, all as the prototype defined them (`docs/bridge.md`, *CAN
+  targets*). `confirm` asks the operator in the runner (`send_command`, `confirm_text`); `stop` commands are the Bench
+  card's red ■ Stop (`brStop`, server `stop`, sent even mid-run). Hand commands and stops run as their own tasks in the
+  server, so an operator's answer is never stuck behind them. `gsusb sim` is a simulated adapter and node. The fork it
+  came from, a local fork beside this repo (branch `can/gsusb-target`, never pushed; its path is in the root `CLAUDE.md`), is the reference until this
+  runs on the bench; delete it then, with Chris's OK. Tests: bridge 18, server 17.
 - `docs/generator-suite.md`: the survey of a real pytest acceptance suite against Plumb, the plan, and Chris's
   decisions. The real mapping (client names) is private: `C:/Dovetail/scratch/plumb-generator/mapping.md`.
 
