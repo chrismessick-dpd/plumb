@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- Plumb lab: ways to lay out the Telemetry and commands tab, compared on one simulated bench (the made-up Smart
+     Thermostat, Acme Climate), inside Plumb's own shell (sidebar, toolbar). Stands alone: it copies what it needs from
+     assets/app.js and index.html and changes nothing there. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>Plumb lab · Telemetry layouts</title>
+<link rel="stylesheet" href="../assets/suite.css">
+<link rel="stylesheet" href="../assets/styles.css">
+<link rel="stylesheet" href="telemetry-layouts.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 20 32" class="plumb-mark"><path d="M10 1v8" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><rect x="5.5" y="9" width="9" height="3" rx="1" fill="#fff"/><path d="M4 13.5h12l-1.6 4.4L10 30.5 5.6 17.9z" fill="#fff"/></svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">Plumb</div>
+        <div class="brand-sub">Bench tests</div>
+      </div>
+      <button class="icon-btn side-collapse" data-act="nav" title="Hide sidebar ( [ )" aria-label="Hide sidebar">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/><path d="M13.5 8l-2 2 2 2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="side-search">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="5"/><path d="M11 11l3.5 3.5" stroke-linecap="round"/></svg>
+      <input type="search" placeholder="Search benches" autocomplete="off" disabled>
+    </div>
+    <div class="side-head"><span class="side-label">Benches</span></div>
+    <nav class="side-list" id="lt-benches"></nav>
+    <div class="side-foot">
+      <button class="sync-pill" title="The lab never syncs">
+        <span class="sync-dot"></span>
+        <span class="sync-text"><span class="sync-title">Lab</span><span class="sync-sub">Simulated, kept in this browser</span></span>
+      </button>
+      <button class="icon-btn" id="lt-theme" title="Dark mode" aria-label="Toggle dark mode"></button>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="lt-labbar">
+      <b>Lab</b>
+      <span class="seg" id="lt-layout" role="tablist" aria-label="Layout"></span>
+      <label class="lt-opt">Bench <span class="seg" id="lt-size"><button data-v="small">Small</button><button data-v="medium">Medium</button><button data-v="large">Large</button></span></label>
+      <span class="lt-about" id="lt-about"></span>
+    </div>
+    <header class="toolbar" id="toolbar">
+      <button class="icon-btn menu-toggle" data-act="nav" title="Show sidebar ( [ )" aria-label="Show sidebar">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h14M3 10h14M3 14h14"/></svg>
+      </button>
+      <div class="toolbar-center">
+        <div class="seg" role="tablist">
+          <button disabled>Tests</button><button disabled>Bench</button><button class="on">Telemetry and commands</button><button disabled>Research</button>
+        </div>
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn btn-primary" disabled>Run all</button>
+      </div>
+    </header>
+    <div class="lt-head">
+      <div class="eyebrow">Acme Climate · Smart Thermostat</div>
+      <div class="lt-title"><b>Main PCBA bench</b><span class="tb-dim" id="lt-benchsub"></span></div>
+    </div>
+    <div class="lt-stage" id="lt-stage"></div>
+  </main>
+</div>
+<div class="lt-drawer" id="lt-drawer" hidden><button class="icon-btn lt-drawer-x" data-act="close-drawer" title="Close (Esc)">×</button><div data-details></div></div>
+<script src="telemetry-layouts.js"></script>
+</body>
+</html>
