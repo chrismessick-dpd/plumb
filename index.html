@@ -164,34 +164,55 @@
   </section>
 
   <section class="tb-pane" data-pane="explore" hidden>
-    <div class="tb-ex">
-      <section class="tb-card tb-ex-col tb-ex-cmdcol" aria-label="Commands">
-        <div class="tb-card-head tb-ex-colhead"><b>Commands</b><span class="tb-dim">Pick one, fill in its parameters, and send it.</span></div>
-        <div id="ex-cmd-panel" class="tb-ex-cmdpanel" aria-live="polite"></div>
-        <input id="ex-cq" class="tb-ex-q" type="search" placeholder="Filter commands" autocomplete="off">
-        <div id="ex-cmds" class="tb-ex-list tb-ex-cmdlist"></div>
-      </section>
-      <section class="tb-card tb-ex-col tb-ex-tlmcol" aria-label="Telemetry">
-        <div class="tb-card-head tb-ex-colhead"><b>Telemetry</b><span class="tb-dim">Live values. Tick a point to plot it.</span>
-          <button class="btn tb-plot-toggle" id="plot-toggle" aria-expanded="false" aria-controls="plot-pop"><span class="tb-chev" aria-hidden="true">▸</span>Plot<span class="tb-count" id="plot-n"></span></button>
+    <div class="tb-pf" id="ex-pf">
+      <aside class="tb-card tb-pf-drawer" id="ex-drawer" aria-label="Telemetry and commands">
+        <div class="tb-card-head tb-pf-dhead">
+          <span class="seg" id="ex-tabs"><button data-v="t">Telemetry <span class="tb-pf-n" id="ex-nt"></span></button><button data-v="c">Commands <span class="tb-pf-n" id="ex-nc"></span></button></span>
+          <button class="icon-btn tb-pf-fold" id="ex-fold" title="Fold the drawer"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/><path d="M13.5 8l-2 2 2 2" stroke-linecap="round"/></svg></button>
         </div>
-        <div class="tb-plot-pop" id="plot-pop" hidden>
+        <div class="tb-pf-list" data-ex-tab="t">
+          <input id="ex-tq" class="tb-ex-q" type="search" placeholder="Filter telemetry" autocomplete="off">
+          <div id="ex-tlm" class="tb-ex-list"></div>
+        </div>
+        <div class="tb-pf-list" data-ex-tab="c" hidden>
+          <input id="ex-cq" class="tb-ex-q" type="search" placeholder="Filter commands" autocomplete="off">
+          <div id="ex-cmds" class="tb-ex-list"></div>
+        </div>
+        <div class="tb-pf-det empty" id="ex-det" aria-live="polite">
+          <button class="icon-btn tb-pf-detx" id="ex-detx" title="Close the details (Esc)">×</button>
+          <div id="ex-tlm-det" hidden></div>
+          <div id="ex-cmd-panel" hidden></div>
+          <p class="tb-dim tb-ex-none" id="ex-det-hint">Click a point for its limits, query, stats, and tests, or a command to fill in and send it.</p>
+        </div>
+      </aside>
+      <div class="tb-pf-split" id="ex-split" title="Drag to resize the drawer"></div>
+      <nav class="tb-pf-rail" id="ex-rail" aria-label="Open the drawer" hidden>
+        <button class="icon-btn" data-rail="" title="Open the drawer"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/><path d="M11.5 8l2 2-2 2" stroke-linecap="round"/></svg></button>
+        <button class="tb-pf-railtab" data-rail="t">Telemetry <span id="ex-rnt"></span></button>
+        <button class="tb-pf-railtab" data-rail="c">Commands <span id="ex-rnc"></span></button>
+      </nav>
+      <div class="tb-pf-main">
+        <div class="tb-pf-strip">
+          <button class="btn tb-pf-drawerbtn" id="ex-drawerbtn">☰ Points and commands</button>
+          <div class="tb-pf-tiles" id="ex-tiles"></div>
+        </div>
+        <section class="tb-card tb-pf-plot" aria-label="Plot">
           <div class="tb-plot-head">
-            <span class="tb-legend" id="plot-legend"></span>
-            <span class="seg" id="plot-stack" title="A lane per point, or points with the same unit on one lane"><button data-v="lanes">Lanes</button><button data-v="unit">Overlay by unit</button></span>
+            <span class="seg" id="plot-stack" title="A lane per point, or the points with one unit on one lane"><button data-v="lanes">Lanes</button><button data-v="unit">By unit</button></span>
+            <span class="seg" id="plot-ydef" title="How each lane's scale is set; click a lane's axis to set that lane alone"><button data-v="auto">Auto</button><button data-v="limits">Limits</button><button data-v="hold">Hold</button></span>
             <span class="seg" id="plot-win"><button data-v="30">30 s</button><button data-v="120">2 min</button><button data-v="600">10 min</button></span>
-            <button class="btn" id="plot-pause">Pause</button>
+            <button class="btn tb-plot-live" id="plot-live"></button>
             <button class="btn btn-plain" id="plot-clear">Clear</button>
+            <span class="tb-plot-help" tabindex="0" id="plot-help">?</span>
+            <span class="tb-legend" id="plot-legend"></span>
           </div>
-          <div class="tb-plot-wrap" id="plot-wrap"><canvas id="plot"></canvas><div class="tb-plot-tip" id="plot-tip" hidden></div><div class="tb-plot-empty" id="plot-empty">Tick a point below to plot it. Points with the same unit can share a lane; text points like a state draw as a band.</div></div>
+          <div class="tb-plot-wrap" id="plot-wrap"><canvas id="plot"></canvas><div class="tb-plot-tip" id="plot-tip" hidden></div><div class="tb-plot-empty" id="plot-empty">Tick a point, or drag one here, to plot it. Points with one unit can share a lane; text points like a state draw as a band.</div></div>
           <div class="tb-plot-foot">
             <label>Sample <select class="tb-select" id="plot-rate"><option value="1">1 Hz</option><option value="5">5 Hz</option><option value="10" selected>10 Hz</option><option value="20">20 Hz</option></select></label>
             <span class="tb-dim" id="plot-stats"></span>
           </div>
-        </div>
-        <input id="ex-tq" class="tb-ex-q" type="search" placeholder="Filter telemetry" autocomplete="off">
-        <div id="ex-tlm" class="tb-ex-list"></div>
-      </section>
+        </section>
+      </div>
     </div>
   </section>
 

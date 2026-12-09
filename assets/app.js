@@ -1915,14 +1915,28 @@ suite Main PCBA
     return lo;
   }
 
+  // Telemetry and commands is Plot first (Chris, 2026-12-08, from lab/telemetry-layouts.html): the plot fills the tab
+  // with favorite tiles over it; telemetry and commands are in a drawer on the left that folds to a rail (a bottom
+  // sheet when the tab is narrow), and a picked point or command opens its details at the drawer's foot.
   const X = {
-    rings: {}, plotted: [], cmdSel: null, tlmSel: null, cmdVals: {}, cmdSent: {}, plotOpen: false, win: 30, paused: false, pausedAt: 0, rate: 10, hover: null,
-    marks: [], dirty: true, drawMs: 0, samples: 0, timer: 0, cq: '', tq: ''
+    rings: {}, plotted: [], cmdSel: null, tlmSel: null, cmdVals: {}, cmdSent: {}, plotOpen: true, win: 30, end: null, rate: 10, hover: null,
+    marks: [], dirty: true, drawMs: 0, samples: 0, timer: 0, cq: '', tq: '',
+    lane: {}, stack: 'lanes', ydef: 'auto', ymode: {}, yhold: {}, favs: null, drawer: true, tab: 't', pfw: 340, det: null,
+    boxes: [], drag: null, drop: null, narrow: false, sheet: false, padB: 16
   };
-  try { const p = JSON.parse(localStorage.getItem('plumb.v1.ui.plot') || 'null'); if (p) { X.plotted = p.plotted || []; X.win = p.win || 30; X.plotOpen = !!p.open; } } catch (e) { /* storage off */ }
+  try {
+    const p = JSON.parse(localStorage.getItem('plumb.v1.ui.plot') || 'null');
+    if (p) {
+      X.plotted = p.plotted || []; X.win = p.win || 30;
+      if (p.lane) X.lane = p.lane; if (p.stack) X.stack = p.stack; if (p.ydef) X.ydef = p.ydef; if (p.ymode) X.ymode = p.ymode;
+      if (Array.isArray(p.favs)) X.favs = p.favs; if (p.drawer === false) X.drawer = false; if (p.tab === 'c') X.tab = 'c'; if (p.pfw) X.pfw = p.pfw;
+    }
+  } catch (e) { /* storage off */ }
   if (!X.plotted.length) X.plotted = ['PSU.current', 'MAIN.rail_3v3', 'MAIN.state'];
   try { X.cmdVals = JSON.parse(localStorage.getItem('plumb.v1.ui.cmdvals') || '{}') || {}; } catch (e) { /* storage off */ }
-  function savePlot() { try { localStorage.setItem('plumb.v1.ui.plot', JSON.stringify({ plotted: X.plotted, win: X.win, open: X.plotOpen })); } catch (e) { /* storage off */ } }
+  function savePlot() {
+    try { localStorage.setItem('plumb.v1.ui.plot', JSON.stringify({ plotted: X.plotted, win: X.win, open: true, lane: X.lane, stack: X.stack, ydef: X.ydef, ymode: X.ymode, favs: X.favs, drawer: X.drawer, tab: X.tab, pfw: X.pfw })); } catch (e) { /* storage off */ }
+  }
 
   // The lab records every point. The real tool would poll only what's plotted, shown, or used by a running test:
   // the cost is the instruments' answers (a serial board, perhaps 50 queries a second), not the drawing.
@@ -1938,7 +1952,7 @@ suite Main PCBA
   }
   function setRate(hz) { X.rate = hz; clearInterval(X.timer); X.timer = setInterval(sample, 1000 / hz); }
 
-  /* ---------- Telemetry and commands: the list ---------- */
+  /* ---------- Telemetry and commands: the drawer ---------- */
 
   function usedBy(target, name, isCmd) {
     const out = new Set();
@@ -1953,48 +1967,125 @@ suite Main PCBA
   }
   function sig(c) { return c.params.map((p) => p.kind === 'choice' ? p.choices.join('|') : p.kind === 'range' ? p.name + (p.unit ? ' (' + p.unit + ')' : '') : p.name).join(' '); }
 
-  // Two panels (Chris, 2026-12-08): commands on the left, a picked one opening its sender under its row; telemetry
-  // on the right with live values, a picked point opening its details, and the plot folding out above the list.
-  // renderExList stays the one entry point (the bench bridge's brRedraw calls it).
   const exHit = (q) => { q = (q || '').trim().toLowerCase(); return (s) => !q || s.toLowerCase().includes(q); };
   function exGroupHead(tg) {
     return '<div class="tb-ex-th"><b>' + esc(tg.name) + '</b><span>' + esc(tg.title) + '</span><span class="tb-dim">' + esc(ifacePath(tg.iface).path) + '</span></div>';
   }
   const usedHtml = (used) => (used.length ? used.map((x) => '<span class="tb-req">' + esc(x) + '</span>').join(' ') : '<span class="tb-dim">no test yet</span>');
+  const tlmOf = (key) => { const [tn, k] = String(key).split('.'); const tg = S.defs.targets[tn]; return tg && tg.telemetry[k] ? tg.telemetry[k] : null; };
+  const favs = () => (X.favs || X.plotted).filter(tlmOf);
+  const winText = (s) => (s >= 60 ? trimNum(s / 60, 3) + ' min' : trimNum(s, 3) + ' s');
 
-  function renderExList() { renderCmdList(); renderTlmList(); liveValues(); }
+  // renderExList stays the one entry point (the bench bridge's brRedraw calls it).
+  function renderExList() { renderCounts(); renderCmdList(); renderTlmList(); renderTiles(); renderDetails(); liveValues(); }
 
-  // The picked command's sender is its own panel at the top of the column (#ex-cmd-panel), over a list that scrolls
-  // by itself (Chris, 2026-12-08). Each command keeps what was typed into it (X.cmdVals, kept in this browser) and its
-  // last answer (X.cmdSent), so switching away and back finds N still 2.
+  function renderCounts() {
+    const tg = Object.values(S.defs.targets);
+    const np = tg.reduce((a, t) => a + t.order.length, 0), nc = tg.reduce((a, t) => a + Object.keys(t.commands).length, 0);
+    $('#ex-nt').textContent = $('#ex-rnt').textContent = np; $('#ex-nc').textContent = $('#ex-rnc').textContent = nc;
+  }
+
+  // A command whose one parameter is a short choice gets a button per choice. A button fills in the sender; Send
+  // still sends it (a real supply's output is one click from energized otherwise). Nothing here keeps a state of its
+  // own: the device's state is whatever its telemetry says.
+  function quickHtml(tg) {
+    const q = Object.values(tg.commands).filter((c) => c.params.length === 1 && c.params[0].kind === 'choice' && c.params[0].choices.length <= 3);
+    if (!q.length) return '';
+    return '<div class="tb-pf-quick">' + q.map((c) => '<span class="tb-pf-qg"><span>' + esc(c.name) + '</span>' + c.params[0].choices.map((x) =>
+      '<button class="btn tb-pf-q" data-quick="' + esc(tg.name + '.' + c.name) + '" data-qp="' + esc(c.params[0].name) + '" data-qv="' + esc(x) + '" title="Fill in ' + esc(tg.name + '.' + c.name + ' ' + x) + ', then Send">' + esc(x) + '</button>').join('') + '</span>').join('') + '</div>';
+  }
+
   function renderCmdList() {
     const hit = exHit(X.cq);
     let h = '';
     Object.values(S.defs.targets).forEach((tg) => {
       const cm = Object.values(tg.commands).filter((c) => hit(tg.name + '.' + c.name) || hit(tg.title));
       if (!cm.length) return;
-      h += '<div class="tb-ex-t' + (attached(tg.name) ? '' : ' off') + '">' + exGroupHead(tg) + cm.map((c) => {
-        const key = tg.name + '.' + c.name, on = X.cmdSel === key;
+      h += '<div class="tb-ex-t' + (attached(tg.name) ? '' : ' off') + '">' + exGroupHead(tg) + (X.cq ? '' : quickHtml(tg)) + cm.map((c) => {
+        const key = tg.name + '.' + c.name, on = X.det === 'c' && X.cmdSel === key;
         return '<div class="tb-ex-row cmd' + (on ? ' sel' : '') + '" data-ex="c:' + key + '" aria-pressed="' + on + '"><span class="tb-ex-ic">›</span><span class="tb-ex-n">' + esc(c.name) + '</span><span class="tb-ex-sig">' + esc(sig(c)) + '</span></div>';
       }).join('') + '</div>';
     });
     $('#ex-cmds').innerHTML = h || '<p class="tb-dim tb-ex-none">' + (Object.keys(S.defs.targets).length ? 'No command matches.' : 'This bench has no targets yet.') + '</p>';
-    renderCmdPanel();
   }
+
+  function renderTlmList() {
+    const hit = exHit(X.tq), fv = favs();
+    let h = '';
+    Object.values(S.defs.targets).forEach((tg) => {
+      const tl = tg.order.filter((k) => hit(tg.name + '.' + k) || hit(tg.title));
+      if (!tl.length) return;
+      h += '<div class="tb-ex-t' + (attached(tg.name) ? '' : ' off') + '">' + exGroupHead(tg) + tl.map((k) => {
+        const key = tg.name + '.' + k, t = tg.telemetry[k], on = X.det === 't' && X.tlmSel === key, fav = fv.includes(key);
+        return '<div class="tb-ex-row' + (on ? ' sel' : '') + '" data-ex="t:' + key + '" aria-pressed="' + on + '" draggable="true" data-drag="' + key + '" title="' + esc(key) + (t.unit ? ' · ' + esc(t.unit) : '') + ' · drag onto the plot">' +
+          '<input type="checkbox" data-plot="' + key + '"' + (X.plotted.includes(key) ? ' checked' : '') + ' title="Plot ' + key + '">' +
+          '<button class="tb-pf-star' + (fav ? ' on' : '') + '" data-fav="' + key + '" title="' + (fav ? 'Remove from favorites' : 'Favorite: a tile over the plot') + '">' + (fav ? '★' : '☆') + '</button>' +
+          '<span class="tb-ex-n">' + esc(k) + '</span><span class="tb-ex-v" data-live="' + key + '">–</span><span class="tb-ex-u">' + esc(t.unit) + '</span></div>';
+      }).join('') + '</div>';
+    });
+    $('#ex-tlm').innerHTML = h || '<p class="tb-dim tb-ex-none">' + (Object.keys(S.defs.targets).length ? 'No telemetry matches.' : 'This bench has no targets yet.') + '</p>';
+  }
+
+  // A gauge: the scale between the red limits, with dotted yellow and striped red bands beyond them, and a marker at
+  // the value. Points without limits get none.
+  function gaugeSpan(t) {
+    const lo = [t.red && t.red[0], t.yellow && t.yellow[0]].filter((x) => x != null && isFinite(x));
+    const hi = [t.red && t.red[1], t.yellow && t.yellow[1]].filter((x) => x != null && isFinite(x));
+    if (!lo.length && !hi.length) return null;
+    let a = lo.length ? Math.min(...lo) : null, b = hi.length ? Math.max(...hi) : null;
+    if (a == null) a = Math.min(0, b * 0.5); if (b == null) b = a + Math.abs(a) * 2 + 1;
+    const m = (b - a) * 0.12;
+    return [a === 0 ? 0 : a - m, b + m];
+  }
+  function gaugeHtml(key, mini) {
+    const t = tlmOf(key), sp = t && gaugeSpan(t); if (!sp) return '';
+    const [a, b] = sp, pc = (v) => Math.max(0, Math.min(100, (v - a) / (b - a) * 100));
+    const band = (x0, x1, cls) => (x1 > x0 ? '<i class="' + cls + '" style="left:' + pc(x0) + '%;width:' + (pc(x1) - pc(x0)) + '%"></i>' : '');
+    const r = t.red || [-Infinity, Infinity], y = t.yellow || r;
+    const r0 = Math.max(a, isFinite(r[0]) ? r[0] : a), r1 = Math.min(b, isFinite(r[1]) ? r[1] : b), y0 = Math.max(a, isFinite(y[0]) ? y[0] : a), y1 = Math.min(b, isFinite(y[1]) ? y[1] : b);
+    return '<div class="tb-pf-gauge' + (mini ? ' mini' : '') + '" title="' + esc(limText(t)) + '">' + band(a, r0, 'g-red') + band(r0, y0, 'g-yel') + band(y0, y1, 'g-ok') + band(y1, r1, 'g-yel') + band(r1, b, 'g-red') +
+      '<b data-gauge="' + key + '" data-a="' + a + '" data-b="' + b + '"></b></div>' +
+      (mini ? '' : '<div class="tb-pf-gends"><span>' + fmtQty(a, t.unit) + '</span><span>' + fmtQty(b, t.unit) + '</span></div>');
+  }
+
+  function renderTiles() {
+    const fv = favs();
+    $('#ex-tiles').innerHTML = fv.map((key) => '<div class="tb-pf-tile' + (X.det === 't' && X.tlmSel === key ? ' sel' : '') + '" data-tile="' + key + '" draggable="true" data-drag="' + key + '" title="' + esc(key) + '">' +
+      '<div class="tb-pf-tn"><span>' + esc(key) + '</span><button class="tb-pf-star on" data-fav="' + key + '" title="Remove from favorites">★</button></div>' +
+      '<span class="tb-pf-tv" data-live="' + key + '">–</span>' + gaugeHtml(key, true) + '</div>').join('');
+    $('#ex-tiles').hidden = !fv.length;
+  }
+
+  // The drawer's foot: the picked point's details or the picked command's sender (X.det says which).
+  function renderDetails() {
+    const tg = X.tlmSel && S.defs.targets[X.tlmSel.split('.')[0]], k = X.tlmSel && X.tlmSel.split('.')[1];
+    const showT = X.det === 't' && !!(tg && tg.telemetry[k]);
+    const showC = X.det === 'c' && renderCmdPanel();
+    if (X.det === 't' && !showT) X.det = null;
+    $('#ex-tlm-det').hidden = !showT;
+    if (showT) $('#ex-tlm-det').innerHTML = '<div class="tb-dh"><span class="tb-kind">' + esc(tg.name) + ' · telemetry</span><b>' + esc(k) + '</b><span class="tb-pf-big" data-live="' + X.tlmSel + '">–</span></div>' + gaugeHtml(X.tlmSel) + tlmDetail(tg, k);
+    $('#ex-cmd-panel').hidden = !showC;
+    $('#ex-det-hint').hidden = showT || showC;
+    $('#ex-det').classList.toggle('empty', !(showT || showC));
+  }
+
+  // Each command keeps what was typed into it (X.cmdVals, kept in this browser) and its last answer (X.cmdSent), so
+  // switching away and back finds N still 2.
   function renderCmdPanel() {
     const box = $('#ex-cmd-panel');
     const [tn, name] = (X.cmdSel || '').split('.');
     const tg = S.defs.targets[tn], c = tg && tg.commands[name];
-    if (!c) { X.cmdSel = null; box.innerHTML = '<p class="tb-dim tb-ex-none">Pick a command below to fill in its parameters and send it.</p>'; return; }
-    box.innerHTML = '<div class="tb-dh"><span class="tb-kind">' + esc(tg.name) + '</span><b>' + esc(c.name) + '</b><span class="tb-dim">' + esc(tg.title) + '</span></div>' + cmdDetail(tg, c);
+    if (!c) { X.cmdSel = null; box.innerHTML = ''; return false; }
+    box.innerHTML = '<div class="tb-dh"><span class="tb-kind">' + esc(tg.name) + ' · command</span><b>' + esc(c.name) + '</b><span class="tb-dim">' + esc(tg.title) + '</span></div>' + cmdDetail(tg, c);
     const vals = X.cmdVals[X.cmdSel] || {};
     box.querySelectorAll('[data-cp]').forEach((x) => { if (x.dataset.cp in vals) x.value = vals[x.dataset.cp]; });
     const last = X.cmdSent[X.cmdSel];
     if (last) { $('#ex-sent').textContent = last[0]; $('#ex-sent').className = last[1]; }
     exPreview();
+    return true;
   }
   function keepCmdVals() {
-    if (!X.cmdSel) return;
+    if (!X.cmdSel || $('#ex-cmd-panel').hidden) return;
     const vals = X.cmdVals[X.cmdSel] = {};
     document.querySelectorAll('#ex-cmd-panel [data-cp]').forEach((x) => { vals[x.dataset.cp] = x.value; });
     try { localStorage.setItem('plumb.v1.ui.cmdvals', JSON.stringify(X.cmdVals)); } catch (e) { /* storage off */ }
@@ -2010,47 +2101,39 @@ suite Main PCBA
       '<div class="tb-dsend"><button class="btn btn-primary" id="ex-send"' + (attached(tg.name) ? '' : ' disabled title="' + esc(tg.name) + ' isn\'t attached"') + '>Send</button><span class="tb-sent" id="ex-sent"></span></div>';
   }
 
-  function renderTlmList() {
-    const hit = exHit(X.tq);
-    let h = '';
-    Object.values(S.defs.targets).forEach((tg) => {
-      const tl = tg.order.filter((k) => hit(tg.name + '.' + k) || hit(tg.title));
-      if (!tl.length) return;
-      h += '<div class="tb-ex-t' + (attached(tg.name) ? '' : ' off') + '">' + exGroupHead(tg) + tl.map((k) => {
-        const key = tg.name + '.' + k, t = tg.telemetry[k], open = X.tlmSel === key;
-        return '<div class="tb-ex-row' + (open ? ' sel' : '') + '" data-ex="t:' + key + '" aria-expanded="' + open + '">' +
-          '<input type="checkbox" data-plot="' + key + '"' + (X.plotted.includes(key) ? ' checked' : '') + ' title="Plot ' + key + '">' +
-          '<span class="tb-ex-n">' + esc(k) + '</span><span class="tb-ex-v" data-live="' + key + '">–</span><span class="tb-ex-u">' + esc(t.unit) + '</span><span class="tb-ex-ic">' + (open ? '▾' : '▸') + '</span></div>' +
-          (open ? '<div class="tb-ex-open">' + tlmDetail(tg, k) + '</div>' : '');
-      }).join('') + '</div>';
-    });
-    $('#ex-tlm').innerHTML = h || '<p class="tb-dim tb-ex-none">' + (Object.keys(S.defs.targets).length ? 'No telemetry matches.' : 'This bench has no targets yet.') + '</p>';
-  }
   function tlmDetail(tg, name) {
-    const key = tg.name + '.' + name, t = tg.telemetry[name], st = stats(key), on = X.plotted.includes(key);
+    const key = tg.name + '.' + name, t = tg.telemetry[name], st = stats(key), on = X.plotted.includes(key), fav = favs().includes(key);
     const lim = (r) => (r ? fmtQty(r[0], t.unit) + ' to ' + fmtQty(r[1], t.unit) : '–');
     const sugg = t.red || t.yellow ? 'check ' + key + ' ' + fmtQty((t.yellow || t.red)[0], t.unit) + ' .. ' + fmtQty((t.yellow || t.red)[1], t.unit) : 'check ' + key + ' == "…"';
     return '<table class="tb-dt"><tbody>' +
       '<tr><td>Read with</td><td><code>' + esc(t.query) + '</code> over ' + esc(ifacePath(tg.iface).label) + '</td></tr>' +
       '<tr><td>Unit</td><td>' + esc(t.unit || 'none (text)') + '</td></tr>' +
       '<tr><td><i class="tb-lim st-yellow">▲</i> Yellow limits</td><td>' + lim(t.yellow) + '</td></tr><tr><td><i class="tb-lim st-red">✕</i> Red limits</td><td>' + lim(t.red) + '</td></tr>' +
-      (st ? '<tr><td>Last ' + (X.win >= 60 ? X.win / 60 + ' min' : X.win + ' s') + '</td><td>min ' + fmtQty(st.mn, t.unit) + ' · mean ' + fmtQty(st.mean, t.unit) + ' · max ' + fmtQty(st.mx, t.unit) + ' <span class="tb-dim">(' + st.n + ' samples)</span></td></tr>' : '') +
+      '<tr><td>Last ' + winText(X.win) + '</td><td data-stats>' + statsText(t, st) + '</td></tr>' +
       '<tr><td>Used by</td><td>' + usedHtml(usedBy(tg.name, name, false)) + '</td></tr>' +
       '<tr><td>As a step</td><td><code>' + esc(sugg) + '</code></td></tr></tbody></table>' +
-      '<div class="tb-dsend"><button class="btn ' + (on ? '' : 'btn-primary') + '" data-plot-btn="' + key + '">' + (on ? 'Remove from plot' : 'Plot') + '</button></div>';
+      '<div class="tb-dsend"><button class="btn ' + (on ? '' : 'btn-primary') + '" data-plot-btn="' + key + '">' + (on ? 'Remove from plot' : 'Plot') + '</button>' +
+      '<button class="btn" data-fav="' + key + '">' + (fav ? '★ Favorite' : '☆ Favorite') + '</button></div>';
   }
+  const statsText = (t, st) => (st ? 'min ' + fmtQty(st.mn, t.unit) + ' · mean ' + fmtQty(st.mean, t.unit) + ' · max ' + fmtQty(st.mx, t.unit) + ' <span class="tb-dim">(' + st.n + ' samples)</span>' : '<span class="tb-dim">no numbers yet</span>');
 
+  // Live values everywhere they show (rows, tiles, details): only the st-* classes change, so each keeps its own look.
   function liveValues() {
     document.querySelectorAll('[data-live]').forEach((el) => {
-      const key = el.dataset.live, [tn, k] = key.split('.');
-      const tg = S.defs.targets[tn]; const t = tg && tg.telemetry[k]; const r = X.rings[key];
+      const key = el.dataset.live, t = tlmOf(key), r = X.rings[key];
       if (!t || !r || !r.len) return;
       const v = r.v[ringAt(r, r.len - 1)];
       const val = isNaN(v) ? null : r.text ? r.dict[v] : v;
       const st = limitState(t, val);
-      el.className = (el.classList.contains('tb-ex-v') ? 'tb-ex-v' : 'tb-dv') + ' st-' + st;
-      el.textContent = val == null ? 'no answer' : (st === 'red' ? '✕ ' : st === 'yellow' ? '▲ ' : '') + (typeof val === 'number' ? fmtQty(val, t.unit).replace(/ \S+$/, (m) => (t.unit ? m : '')) : val);
+      ['ok', 'none', 'yellow', 'red'].forEach((s) => el.classList.toggle('st-' + s, s === st));
+      el.textContent = val == null ? 'no answer' : (st === 'red' ? '✕ ' : st === 'yellow' ? '▲ ' : '') + (typeof val === 'number' ? fmtQty(val, t.unit).replace(/ \S+$/, (m) => (t.unit && !el.classList.contains('tb-ex-v') ? m : '')) : val);
     });
+    document.querySelectorAll('[data-gauge]').forEach((el) => {
+      const r = X.rings[el.dataset.gauge], v = r && r.len && !r.text ? r.v[ringAt(r, r.len - 1)] : NaN;
+      el.hidden = isNaN(v); if (el.hidden) return;
+      const a = +el.dataset.a, b = +el.dataset.b; el.style.left = Math.max(0, Math.min(100, (v - a) / (b - a) * 100)) + '%';
+    });
+    const sc = $('#ex-tlm-det [data-stats]'); if (sc && X.tlmSel) sc.innerHTML = statsText(tlmOf(X.tlmSel), stats(X.tlmSel));
   }
 
   /* ---------- Telemetry and commands: details ---------- */
@@ -2079,19 +2162,21 @@ suite Main PCBA
 
   const COLORS = ['#0a84ff', '#e07800', '#30b0c7', '#bf5af2', '#8e8e93', '#ff9f0a'];
   const DASH = [[], [6, 4], [2, 3], [10, 3, 2, 3]];
-  const viewEnd = () => (X.paused ? X.pausedAt : now());
+  const viewEnd = () => X.end || now();
   function niceStep(span, n) {
     const raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
     return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
   }
-  function unitFor2(key) { const [tn, k] = key.split('.'); const tg = S.defs.targets[tn]; return tg && tg.telemetry[k] ? tg.telemetry[k] : null; }
+  const axisText = (s) => (s >= 120 && Math.abs(s / 60 - Math.round(s / 60)) < 1e-6 ? Math.round(s / 60) + ' min' : s >= 60 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : trimNum(s, 3) + ' s');
+  function unitFor2(key) { return tlmOf(key); }
+  const laneId = (key, unit) => X.lane[key] || (X.stack === 'unit' ? 'u:' + unit : 'k:' + key);
 
   function lanes() {
     const num = {}, bands = [];
     X.plotted.forEach((key, i) => {
       const t = unitFor2(key), r = X.rings[key]; if (!t) return;
       const s = { key, t, r, color: COLORS[i % COLORS.length], dash: DASH[Math.floor(i / COLORS.length) % DASH.length] };
-      if (!t.unit || (r && r.text)) bands.push(s); else { const lane = X.stack === 'unit' ? t.unit : key; (num[lane] = num[lane] || []).push(s); }
+      if (!t.unit || (r && r.text)) bands.push(s); else { const id = laneId(key, t.unit); (num[id] = num[id] || []).push(s); }
     });
     // Within a lane, give each series its own dash too, so two lines never differ by color alone.
     Object.values(num).forEach((arr) => arr.forEach((s, i) => { s.dash = DASH[i % DASH.length]; }));
@@ -2101,46 +2186,51 @@ suite Main PCBA
   function drawPlot() {
     const cv = $('#plot'), wrap = $('#plot-wrap');
     const t0 = performance.now();
-    { const ln = lanes(); const want = Math.max(260, ln.num.length * 100 + ln.bands.length * 26 + 40) + 'px'; if (wrap.style.height !== want) wrap.style.height = want; }
     const W = wrap.clientWidth, H = wrap.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (!W || !H) return;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
     const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
+    X.boxes = [];
     $('#plot-empty').hidden = X.plotted.length > 0;
     if (!X.plotted.length) return;
     const css = getComputedStyle(document.documentElement);
     const C = { text: css.getPropertyValue('--text-3').trim(), hair: css.getPropertyValue('--hair').trim(), hair2: css.getPropertyValue('--hair-2').trim(), warn: css.getPropertyValue('--warn').trim(), issue: css.getPropertyValue('--issue').trim(), accent: css.getPropertyValue('--accent').trim(), text1: css.getPropertyValue('--text').trim() };
-    const L = 58, R = 12, T = 8, B = 22;
+    const L = 62, R = 12, T = 8, B = 22;
     const end = viewEnd(), start = end - X.win * 1000;
     const xOf = (t) => L + (t - start) / (end - start) * (W - L - R);
     const { num, bands } = lanes();
     const bandH = 22, gap = 10;
-    const numH = num.length ? (H - T - B - bands.length * (bandH + 4) - gap * (num.length - 1)) / num.length : 0;
+    const numH = num.length ? Math.max(30, (H - T - B - bands.length * (bandH + 4) - gap * (num.length - 1)) / num.length) : 0;
     g.font = '11px ' + css.getPropertyValue('--mono');
     g.textBaseline = 'middle';
     let y = T;
-    const laneBoxes = [];
     let points = 0;
 
-    num.forEach(([, series]) => {
-      const unit = series[0].t.unit;
+    num.forEach(([id, series]) => {
+      const unit = series[0].t.unit, mode = X.ymode[id] || X.ydef;
       let mn = Infinity, mx = -Infinity;
       series.forEach((s) => {
         const r = s.r; if (!r) return;
         for (let i = ringFirstAfter(r, start); i < r.len; i++) { const j = ringAt(r, i); if (r.t[j] > end) break; const v = r.v[j]; if (!isNaN(v)) { if (v < mn) mn = v; if (v > mx) mx = v; } }
       });
       if (mn === Infinity) { mn = 0; mx = 1; }
+      if (mode === 'limits') series.forEach((s) => ['yellow', 'red'].forEach((k) => (s.t[k] || []).forEach((v) => { if (isFinite(v)) { mn = Math.min(mn, v); mx = Math.max(mx, v); } })));
       if (mx - mn < Math.abs(mx) * 1e-3 + 1e-9) { const d = Math.abs(mx) * 0.01 + 1e-6; mn -= d; mx += d; }
       const pad = (mx - mn) * 0.08; mn -= pad; mx += pad;
+      if (mode === 'hold') { if (!X.yhold[id]) X.yhold[id] = [mn, mx]; [mn, mx] = X.yhold[id]; } else delete X.yhold[id];
       const yOf = (v) => y + numH - (v - mn) / (mx - mn) * numH;
-      g.fillStyle = C.hair; g.fillRect(L, y, W - L - R, numH);
-      const st = niceStep(mx - mn, 3);
+      const dropHere = X.drop && X.drop.y >= y && X.drop.y <= y + numH;
+      g.fillStyle = dropHere ? C.accent : C.hair; g.globalAlpha = dropHere ? 0.12 : 1; g.fillRect(L, y, W - L - R, numH); g.globalAlpha = 1;
+      const st = niceStep(mx - mn, numH > 140 ? 5 : 3);
       g.strokeStyle = C.hair2; g.lineWidth = 1; g.fillStyle = C.text; g.textAlign = 'right';
       for (let v = Math.ceil(mn / st) * st; v <= mx; v += st) {
         const yy = Math.round(yOf(v)) + 0.5; g.beginPath(); g.moveTo(L, yy); g.lineTo(W - R, yy); g.stroke();
         g.fillText(fmtQty(v, unit), L - 6, yy);
       }
+      // The lane's scale mode, as a word over its axis, so a held lane is never a surprise.
+      if (mode !== 'auto' || X.ymode[id]) { g.fillStyle = mode === 'hold' ? C.accent : C.text; g.textAlign = 'left'; g.fillText(mode === 'hold' ? 'held' : mode, 4, y + numH - 7); }
       // Limits as dashed lines: yellow dotted, red long dashes, so they don't rely on hue.
       series.forEach((s) => [['yellow', C.warn, [2, 3]], ['red', C.issue, [8, 4]]].forEach(([k, col, d]) => {
         const lim = s.t[k]; if (!lim) return;
@@ -2173,12 +2263,12 @@ suite Main PCBA
         });
         g.globalAlpha = 1; g.strokeStyle = s.color; g.lineWidth = 1.6; g.setLineDash(s.dash); g.beginPath();
         segs.forEach((a) => { g.moveTo(a[0], a[3]); for (let k = 4; k < a.length; k += 4) g.lineTo(a[k], a[k + 3]); });
-        g.stroke();
+        g.stroke(); g.setLineDash([]);
       });
-      g.restore(); g.setLineDash([]);
+      g.restore();
       g.textAlign = 'left';
-      series.forEach((s, i) => { g.fillStyle = s.color; g.fillText(s.key, L + 6 + i * 130, y + 9); });
-      laneBoxes.push({ y, h: numH, series, yOf });
+      let lx = L + 6; series.forEach((s) => { g.fillStyle = s.color; g.fillText(s.key, lx, y + 9); lx += g.measureText(s.key).width + 14; });
+      X.boxes.push({ id, y, h: numH, series, yOf, mn, mx, unit });
       y += numH + gap;
     });
 
@@ -2193,9 +2283,8 @@ suite Main PCBA
           if (segStart == null) return;
           const x0 = Math.max(L, xOf(segStart)), x1 = Math.min(W - R, xOf(t1));
           if (x1 <= x0) return;
-          const txt = isNaN(segV) ? '' : r.dict[segV];
-          const k = isNaN(segV) ? -1 : segV;
-          g.fillStyle = k < 0 ? 'transparent' : s.color; g.globalAlpha = k < 0 ? 0 : 0.14 + 0.16 * (k % 3); g.fillRect(x0, y + 2, x1 - x0, bandH - 4);
+          const k = isNaN(segV) ? -1 : segV, txt = k < 0 ? '' : r.dict[k];
+          if (k >= 0) { g.fillStyle = s.color; g.globalAlpha = 0.14 + 0.16 * (k % 3); g.fillRect(x0, y + 2, x1 - x0, bandH - 4); }
           g.globalAlpha = 1; g.strokeStyle = s.color; g.beginPath(); g.moveTo(x0 + 0.5, y + 2); g.lineTo(x0 + 0.5, y + bandH - 2); g.stroke();
           if (txt && x1 - x0 > g.measureText(txt).width + 8) { g.fillStyle = C.text1; g.textAlign = 'left'; g.fillText(txt, x0 + 4, y + bandH / 2); }
         };
@@ -2220,14 +2309,17 @@ suite Main PCBA
         if (busy != null) drawBusy(segStart);
         seg(end); g.restore();
       }
-      laneBoxes.push({ y, h: bandH, series: [s], band: true });
+      X.boxes.push({ y, h: bandH, series: [s], band: true });
       y += bandH + 4;
     });
+    // A drop outside every lane makes a lane of its own: outline the whole plot.
+    if (X.drop && !X.boxes.some((b) => !b.band && X.drop.y >= b.y && X.drop.y <= b.y + b.h)) { g.strokeStyle = C.accent; g.setLineDash([4, 3]); g.strokeRect(L + 0.5, T + 0.5, W - L - R - 1, H - T - B - 1); g.setLineDash([]); }
 
     // Time axis, and a mark where each test started.
     g.fillStyle = C.text; g.textAlign = 'center';
-    const tst = niceStep(X.win, 6);
-    for (let s = 0; s <= X.win + 1e-6; s += tst) { const x = xOf(end - s * 1000); g.fillText(s === 0 ? (X.paused ? 'paused' : 'now') : '−' + (s >= 60 ? trimNum(s / 60, 3) + ' min' : s + ' s'), x, H - B / 2 + 2); }
+    const back = X.end ? Math.round((now() - end) / 1000) : 0;
+    const tst = niceStep(X.win, Math.max(3, Math.floor((W - L - R) / 110)));
+    for (let s = 0; s <= X.win + 1e-6; s += tst) { const x = xOf(end - s * 1000); g.fillText(s + back === 0 ? 'now' : '−' + axisText(s + back), x, H - B / 2 + 2); }
     X.marks.forEach((m) => {
       if (m.t < start || m.t > end) return;
       const x = Math.round(xOf(m.t)) + 0.5;
@@ -2237,21 +2329,22 @@ suite Main PCBA
 
     // Cursor: a line and every series' value at that time.
     const tip = $('#plot-tip');
-    if (X.hover && X.hover.x >= L && X.hover.x <= W - R) {
+    if (X.hover && X.hover.x >= L && X.hover.x <= W - R && !X.drag) {
       const t = start + (X.hover.x - L) / (W - L - R) * (end - start);
       g.strokeStyle = C.text1; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(X.hover.x + 0.5, T); g.lineTo(X.hover.x + 0.5, H - B); g.stroke(); g.globalAlpha = 1;
       const rows = [];
-      laneBoxes.forEach((lb) => lb.series.forEach((s) => {
+      X.boxes.forEach((lb) => lb.series.forEach((s) => {
         const r = s.r; if (!r || !r.len) return;
         let i = ringFirstAfter(r, t); if (i >= r.len) i = r.len - 1;
         if (i > 0 && Math.abs(r.t[ringAt(r, i - 1)] - t) < Math.abs(r.t[ringAt(r, i)] - t)) i--;
         const j = ringAt(r, i), v = r.v[j];
-        const txt = isNaN(v) ? 'no answer' : r.text ? r.dict[v] : fmtQty(v, s.t.unit);
+        const st = r.text || isNaN(v) ? 'none' : limitState(s.t, v);
+        const txt = isNaN(v) ? 'no answer' : r.text ? r.dict[v] : (st === 'red' ? '✕ ' : st === 'yellow' ? '▲ ' : '') + fmtQty(v, s.t.unit);
         rows.push('<div><i style="background:' + s.color + '"></i>' + esc(s.key) + ' <b>' + esc(txt) + '</b></div>');
         if (!lb.band && !isNaN(v)) { g.fillStyle = s.color; g.beginPath(); g.arc(X.hover.x, lb.yOf(v), 3, 0, 7); g.fill(); }
       }));
-      const ago = (end - t) / 1000;
-      tip.innerHTML = '<div class="tb-dim">' + (ago < 0.05 ? 'now' : '−' + trimNum(ago, 3) + ' s') + '</div>' + rows.join('');
+      const ago = (now() - t) / 1000;
+      tip.innerHTML = '<div class="tb-dim">' + (ago < 0.15 ? 'now' : '−' + trimNum(ago, 3) + ' s') + '</div>' + rows.join('');
       tip.hidden = false;
       const tw = tip.offsetWidth;
       tip.style.left = (X.hover.x + 14 + tw > W ? X.hover.x - tw - 14 : X.hover.x + 14) + 'px';
@@ -2262,56 +2355,92 @@ suite Main PCBA
     X.lastPoints = points;
   }
 
+  // The plot's header: its buttons and the legend (each chip drags onto a lane, opens its point, or gets a lane of
+  // its own).
   function renderLegend() {
+    document.querySelectorAll('#plot-win button').forEach((b) => b.classList.toggle('on', +b.dataset.v === X.win));
+    document.querySelectorAll('#plot-stack button').forEach((b) => b.classList.toggle('on', b.dataset.v === X.stack));
+    document.querySelectorAll('#plot-ydef button').forEach((b) => b.classList.toggle('on', b.dataset.v === X.ydef));
+    const lv = $('#plot-live'); lv.textContent = X.end ? 'Back to live' : '● Live'; lv.classList.toggle('btn-primary', !!X.end);
+    lv.title = X.end ? 'Follow new samples again' : 'Following new samples; drag the plot to look back';
     const { num, bands } = lanes();
     const all = num.flatMap(([, s]) => s).concat(bands);
-    $('#plot-legend').innerHTML = all.map((s) => '<span class="tb-lg"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="' + s.color + '" stroke-width="2" stroke-dasharray="' + s.dash.join(' ') + '"/></svg>' + esc(s.key) + '<button data-unplot="' + s.key + '" title="Remove">×</button></span>').join('');
-    $('#plot-n').textContent = X.plotted.length ? String(X.plotted.length) : '';
-  }
-  // The plot folds out of the telemetry panel: its button shows or hides it, and plotting a point opens it.
-  function showPlot(open, keep) {
-    X.plotOpen = !!open;
-    const b = $('#plot-toggle');
-    $('#plot-pop').hidden = !X.plotOpen;
-    b.setAttribute('aria-expanded', String(X.plotOpen));
-    b.classList.toggle('on', X.plotOpen);
-    b.title = X.plotOpen ? 'Hide the plot' : 'Show the plot';
+    $('#plot-legend').innerHTML = all.map((s) => {
+      const own = X.lane[s.key] === 'k:' + s.key;
+      return '<span class="tb-lg" draggable="true" data-drag="' + s.key + '"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="' + s.color + '" stroke-width="2" stroke-dasharray="' + s.dash.join(' ') + '"/></svg><a data-lg="' + s.key + '">' + esc(s.key) + '</a>' +
+        (s.t.unit && !(s.r && s.r.text) ? '<button data-own-lane="' + s.key + '" title="' + (own ? 'Back to the default lane' : 'Its own lane') + '">' + (own ? '⇲' : '⇱') + '</button>' : '') +
+        '<button data-unplot="' + s.key + '" title="Remove">×</button></span>';
+    }).join('');
+    $('#plot-empty').hidden = X.plotted.length > 0;
     X.dirty = true;
-    if (!keep) savePlot();
   }
   function setPlotted(key, on) {
     const i = X.plotted.indexOf(key);
-    if (on && i < 0) X.plotted.push(key); if (!on && i >= 0) X.plotted.splice(i, 1);
-    if (on) showPlot(true, true);
-    savePlot(); renderLegend(); renderTlmList(); liveValues(); X.dirty = true;
+    if (on && i < 0) X.plotted.push(key); if (!on && i >= 0) { X.plotted.splice(i, 1); delete X.lane[key]; }
+    afterPlotChange();
   }
+  function afterPlotChange() {
+    savePlot(); renderLegend(); renderTiles(); renderDetails(); liveValues();
+    document.querySelectorAll('#ex-tlm [data-plot]').forEach((c) => { c.checked = X.plotted.includes(c.dataset.plot); });
+    X.dirty = true;
+  }
+  function toggleFav(key) {
+    const f = favs(), i = f.indexOf(key);
+    if (i >= 0) f.splice(i, 1); else f.push(key);
+    X.favs = f; savePlot(); renderTlmList(); renderTiles(); renderDetails(); liveValues();
+  }
+  const oldestT = () => { let o = now(); X.plotted.forEach((k) => { const r = X.rings[k]; if (r && r.len) o = Math.min(o, r.t[ringAt(r, 0)]); }); return o; };
 
   function plotLoop() {
     const pane = $('[data-pane="explore"]');
     const t = now();
     if (!pane.hidden) {
-      const open = !$('#plot-pop').hidden;
       // A redraw is worth it only when the plot has moved a pixel: at 10 minutes that's every half second.
-      const every = Math.max(33, X.win * 1000 / Math.max(200, $('#plot-wrap').clientWidth - 70));
-      if (open && (X.dirty || X.hover) && (X.hover || t - (X.lastDraw || 0) >= every)) {
+      const every = Math.max(33, X.win * 1000 / Math.max(200, $('#plot-wrap').clientWidth - 74));
+      if ((X.dirty || X.hover) && (X.hover || X.drop || X.drag || t - (X.lastDraw || 0) >= every)) {
         X.dirty = false; X.lastDraw = t;
         drawPlot();
       }
-      // The lists' live values tick whether or not the plot is open.
       if (t - (X.lastLive || 0) >= 500) {
         X.lastLive = t;
         liveValues();
-        if (open) $('#plot-stats').textContent = Object.keys(X.rings).length + ' points recorded at ' + X.rate + ' Hz, 10 min kept · ' + X.plotted.length + ' plotted · ' + (X.lastPoints || 0).toLocaleString() + ' samples drawn in ' + X.drawMs.toFixed(1) + ' ms';
+        $('#plot-stats').textContent = Object.keys(X.rings).length + ' points recorded at ' + X.rate + ' Hz, 10 min kept · ' + X.plotted.length + ' plotted · ' + (X.lastPoints || 0).toLocaleString() + ' samples drawn in ' + X.drawMs.toFixed(1) + ' ms';
       }
     }
     requestAnimationFrame(plotLoop);
   }
 
+  // The drawer: open (with its gutter) or folded to a rail; on a narrow tab, a bottom sheet that starts down.
+  function layoutDrawer() {
+    const pf = $('#ex-pf'), open = X.narrow ? X.sheet : X.drawer;
+    pf.classList.toggle('narrow', X.narrow); pf.classList.toggle('closed', !open);
+    pf.style.setProperty('--pfw', X.pfw + 'px');
+    $('#ex-drawer').hidden = !open; $('#ex-split').hidden = !open || X.narrow; $('#ex-rail').hidden = open || X.narrow;
+    document.querySelectorAll('#ex-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === X.tab));
+    document.querySelectorAll('[data-ex-tab]').forEach((d) => { d.hidden = d.dataset.exTab !== X.tab; });
+    X.dirty = true;
+  }
+  function openDrawer(tab, open) {
+    if (tab) X.tab = tab;
+    if (X.narrow) X.sheet = open !== false; else X.drawer = open !== false;
+    savePlot(); layoutDrawer();
+  }
+  // The tab fills the window under the page head; its height follows where it starts in the scrolling main pane.
+  function measureExplore() {
+    const pf = $('#ex-pf'), main = $('#main'), w = pf.clientWidth;
+    if (!w) return; // hidden: keep the last layout
+    const narrow = w < 820;
+    if (narrow !== X.narrow) { X.narrow = narrow; X.sheet = false; layoutDrawer(); }
+    const top = pf.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+    pf.style.setProperty('--pf-h', Math.max(480, main.clientHeight - top - X.padB) + 'px');
+    pf.style.setProperty('--pf-left', main.getBoundingClientRect().left + 'px');
+    X.dirty = true;
+  }
+
   function renderExplorer() {
-    document.querySelectorAll('#plot-win button').forEach((b) => b.classList.toggle('on', +b.dataset.v === X.win));
-    document.querySelectorAll('#plot-stack button').forEach((b) => b.classList.toggle('on', b.dataset.v === (X.stack || 'lanes')));
-    showPlot(X.plotOpen, true);
+    layoutDrawer();
     renderExList(); renderLegend(); X.dirty = true;
+    requestAnimationFrame(measureExplore);
   }
 
   function bindExplorer() {
@@ -2327,10 +2456,20 @@ suite Main PCBA
       X.cmdSent[key] = res;
       if (X.cmdSel === key && $('#ex-sent')) { $('#ex-sent').textContent = res[0]; $('#ex-sent').className = res[1]; }
     };
+    const pickCmd = (key) => { keepCmdVals(); X.cmdSel = key; X.det = 'c'; renderCmdList(); renderTlmList(); renderTiles(); renderDetails(); liveValues(); };
+    const pickTlm = (key) => { keepCmdVals(); X.tlmSel = key; X.det = 't'; renderCmdList(); renderTlmList(); renderTiles(); renderDetails(); liveValues(); };
     $('#ex-cmds').addEventListener('click', (e) => {
+      const q = e.target.closest('[data-quick]');
+      if (q) {
+        keepCmdVals();
+        X.cmdVals[q.dataset.quick] = { [q.dataset.qp]: q.dataset.qv };
+        try { localStorage.setItem('plumb.v1.ui.cmdvals', JSON.stringify(X.cmdVals)); } catch (err) { /* storage off */ }
+        X.cmdSel = q.dataset.quick; X.det = 'c'; renderCmdList(); renderDetails();
+        const sb = $('#ex-send'); if (sb && !sb.disabled) sb.focus();
+        return;
+      }
       const row = e.target.closest('[data-ex]'); if (!row) return;
-      keepCmdVals();
-      X.cmdSel = row.dataset.ex.slice(2); renderCmdList();
+      pickCmd(row.dataset.ex.slice(2));
       const first = $('#ex-cmd-panel [data-cp]'); if (first) first.focus();
     });
     const panel = $('#ex-cmd-panel');
@@ -2338,26 +2477,115 @@ suite Main PCBA
     panel.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.cp) { e.preventDefault(); send(); } });
     panel.addEventListener('input', (e) => { if (e.target.dataset.cp) { exPreview(); keepCmdVals(); } });
     panel.addEventListener('change', (e) => { if (e.target.dataset.cp) { exPreview(); keepCmdVals(); } });
+    // Stars, Plot buttons, and checkboxes anywhere in the tab.
+    const pf = $('#ex-pf');
+    pf.addEventListener('click', (e) => {
+      const f = e.target.closest('[data-fav]'); if (f) { toggleFav(f.dataset.fav); return; }
+      const pb = e.target.closest('[data-plot-btn]'); if (pb) { setPlotted(pb.dataset.plotBtn, !X.plotted.includes(pb.dataset.plotBtn)); return; }
+      const tile = e.target.closest('[data-tile]'); if (tile) { pickTlm(tile.dataset.tile); if (X.narrow) openDrawer('t'); return; }
+      const lg = e.target.closest('[data-lg]'); if (lg) { pickTlm(lg.dataset.lg); if (!X.narrow && !X.drawer) openDrawer('t'); return; }
+    });
     $('#ex-tlm').addEventListener('click', (e) => {
       const cb = e.target.closest('[data-plot]');
       if (cb) { setPlotted(cb.dataset.plot, cb.checked); return; }
-      const pb = e.target.closest('[data-plot-btn]');
-      if (pb) { setPlotted(pb.dataset.plotBtn, !X.plotted.includes(pb.dataset.plotBtn)); return; }
-      const row = e.target.closest('[data-ex]'); if (!row) return;
-      const key = row.dataset.ex.slice(2);
-      X.tlmSel = X.tlmSel === key ? null : key; renderTlmList(); liveValues();
+      if (e.target.closest('[data-fav]')) return;
+      const row = e.target.closest('[data-ex]'); if (row) pickTlm(row.dataset.ex.slice(2));
     });
-    $('#plot-toggle').addEventListener('click', () => showPlot(!X.plotOpen));
-    $('#plot-legend').addEventListener('click', (e) => { const b = e.target.closest('[data-unplot]'); if (b) setPlotted(b.dataset.unplot, false); });
-    $('#plot-win').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; X.win = +b.dataset.v; savePlot(); renderExplorer(); });
-    $('#plot-stack').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; X.stack = b.dataset.v; renderExplorer(); });
-    $('#plot-pause').addEventListener('click', (e) => { X.paused = !X.paused; X.pausedAt = now(); e.target.textContent = X.paused ? 'Resume' : 'Pause'; X.dirty = true; });
-    $('#plot-clear').addEventListener('click', () => { X.plotted = []; savePlot(); renderExplorer(); });
+    $('#ex-detx').addEventListener('click', () => { keepCmdVals(); X.det = null; renderCmdList(); renderTlmList(); renderTiles(); renderDetails(); liveValues(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || $('[data-pane="explore"]').hidden || !X.det) return;
+      if (!$('#sheet').hidden || document.querySelector('.inspector.open, dialog[open]')) return;
+      $('#ex-detx').click();
+    });
+    $('#ex-tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { X.tab = b.dataset.v; savePlot(); layoutDrawer(); } });
+    $('#ex-fold').addEventListener('click', () => openDrawer(null, false));
+    $('#ex-rail').addEventListener('click', (e) => { const b = e.target.closest('[data-rail]'); if (b) openDrawer(b.dataset.rail || null, true); });
+    $('#ex-drawerbtn').addEventListener('click', () => openDrawer(null, !X.sheet));
+    // The gutter sizes the drawer (260 to 620 px, kept in this browser).
+    const sp = $('#ex-split');
+    sp.addEventListener('pointerdown', (e) => {
+      const x0 = e.clientX, w0 = X.pfw; sp.setPointerCapture(e.pointerId); document.body.classList.add('tb-resizing');
+      const mv = (ev) => { X.pfw = Math.max(260, Math.min(620, w0 + ev.clientX - x0)); $('#ex-pf').style.setProperty('--pfw', X.pfw + 'px'); X.dirty = true; };
+      const up = () => { sp.removeEventListener('pointermove', mv); sp.removeEventListener('pointerup', up); document.body.classList.remove('tb-resizing'); savePlot(); };
+      sp.addEventListener('pointermove', mv); sp.addEventListener('pointerup', up);
+    });
+    // Drag a point (a row, a tile, or a legend chip) onto the plot.
+    pf.addEventListener('dragstart', (e) => {
+      const d = e.target.closest && e.target.closest('[data-drag]'); if (!d) return;
+      e.dataTransfer.setData('text/x-plumb-point', d.dataset.drag); e.dataTransfer.setData('text/plain', d.dataset.drag); e.dataTransfer.effectAllowed = 'copy';
+    });
+
+    $('#plot-legend').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-unplot]'); if (b) { setPlotted(b.dataset.unplot, false); return; }
+      const o = e.target.closest('[data-own-lane]');
+      if (o) { const k = o.dataset.ownLane; if (X.lane[k] === 'k:' + k) delete X.lane[k]; else X.lane[k] = 'k:' + k; afterPlotChange(); }
+    });
+    $('#plot-win').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; X.win = +b.dataset.v; savePlot(); renderLegend(); renderDetails(); });
+    $('#plot-stack').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; X.stack = b.dataset.v; X.lane = {}; X.ymode = {}; savePlot(); renderLegend(); });
+    $('#plot-ydef').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; X.ydef = b.dataset.v; X.ymode = {}; X.yhold = {}; savePlot(); renderLegend(); });
+    $('#plot-live').addEventListener('click', () => { X.end = null; renderLegend(); });
+    $('#plot-clear').addEventListener('click', () => { X.plotted = []; X.lane = {}; afterPlotChange(); });
     $('#plot-rate').addEventListener('change', (e) => setRate(+e.target.value));
-    const cv = $('#plot');
-    cv.addEventListener('mousemove', (e) => { const b = cv.getBoundingClientRect(); X.hover = { x: e.clientX - b.left, y: e.clientY - b.top }; });
-    cv.addEventListener('mouseleave', () => { X.hover = null; X.dirty = true; });
-    new ResizeObserver(() => { X.dirty = true; }).observe($('#plot-wrap'));
+    $('#plot-help').title = 'Wheel: zoom in time\nDrag: look back (pan)\nDouble-click: back to live\nShift+wheel on a lane: scale it, and hold it\nClick a lane\'s axis: Auto, Limits, Hold\nDrop a point on a lane to overlay it';
+
+    const cv = $('#plot'), wrap = $('#plot-wrap');
+    const pos = (e) => { const b = wrap.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+    const L = 62, R = 12;
+    const laneAt = (p) => X.boxes.find((b) => !b.band && p.y >= b.y && p.y <= b.y + b.h);
+    cv.addEventListener('pointermove', (e) => {
+      const p = pos(e); X.hover = p;
+      if (X.drag) {
+        const dt = (p.x - X.drag.x) / (wrap.clientWidth - L - R) * X.win * 1000;
+        const end = Math.max(X.drag.end - dt, oldestT() + X.win * 1000 * 0.25);
+        const was = !!X.end; X.end = end >= now() - 50 ? null : end; if (was !== !!X.end) renderLegend();
+      }
+      X.dirty = true;
+    });
+    cv.addEventListener('pointerleave', () => { X.hover = null; X.dirty = true; });
+    cv.addEventListener('pointerdown', (e) => {
+      const p = pos(e);
+      if (p.x < L) { // a click on a lane's axis cycles its scale: Auto, Limits, Hold
+        const lb = laneAt(p);
+        if (lb) { const m = X.ymode[lb.id] || X.ydef, nx = m === 'auto' ? 'limits' : m === 'limits' ? 'hold' : 'auto'; X.ymode[lb.id] = nx; if (nx === 'hold') X.yhold[lb.id] = [lb.mn, lb.mx]; savePlot(); X.dirty = true; }
+        return;
+      }
+      X.drag = { x: p.x, end: viewEnd() }; cv.setPointerCapture(e.pointerId); cv.classList.add('panning');
+    });
+    const up = () => { X.drag = null; cv.classList.remove('panning'); X.dirty = true; };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('dblclick', () => { X.end = null; renderLegend(); });
+    cv.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const p = pos(e), k = e.deltaY > 0 ? 1.25 : 0.8;
+      if (e.shiftKey) { // scale one lane's values about the cursor, and hold it there
+        const lb = laneAt(p); if (!lb) return;
+        const vc = lb.mx - (p.y - lb.y) / lb.h * (lb.mx - lb.mn);
+        X.yhold[lb.id] = [vc - (vc - lb.mn) * k, vc + (lb.mx - vc) * k]; X.ymode[lb.id] = 'hold'; savePlot(); X.dirty = true; return;
+      }
+      const frac = Math.max(0, Math.min(1, (p.x - L) / (wrap.clientWidth - L - R)));
+      const end = viewEnd(), tc = end - X.win * 1000 + frac * X.win * 1000;
+      const nw = Math.max(3, Math.min(600, X.win * k));
+      if (X.end) { const ne = tc - frac * nw * 1000 + nw * 1000; X.end = ne >= now() ? null : ne; }
+      X.win = nw; savePlot(); renderLegend(); renderDetails();
+    }, { passive: false });
+    wrap.addEventListener('dragover', (e) => {
+      if (![...e.dataTransfer.types].includes('text/x-plumb-point')) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+      X.drop = { y: pos(e).y }; X.dirty = true;
+    });
+    wrap.addEventListener('dragleave', () => { X.drop = null; X.dirty = true; });
+    wrap.addEventListener('drop', (e) => {
+      const key = e.dataTransfer.getData('text/x-plumb-point'), t = tlmOf(key); X.drop = null; X.dirty = true;
+      if (!t) return;
+      e.preventDefault();
+      const lb = laneAt(pos(e));
+      if (!X.plotted.includes(key)) X.plotted.push(key);
+      if (lb && t.unit && lb.unit === t.unit) X.lane[key] = lb.id; else if (t.unit) X.lane[key] = 'k:' + key;
+      afterPlotChange();
+    });
+    new ResizeObserver(() => { X.dirty = true; }).observe(wrap);
+    new ResizeObserver(measureExplore).observe($('#main'));
+    new ResizeObserver(measureExplore).observe($('#ex-pf'));
   }
 
   /* ---------- Controls ---------- */
@@ -2702,7 +2930,7 @@ suite Main PCBA
     $('#ctl-attach').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       sim.attached[b.dataset.t] = !sim.attached[b.dataset.t];
-      renderAttach(); renderRows(); if (!$('[data-pane="bench"]').hidden) renderTargets();
+      renderAttach(); renderRows(); if (!$('[data-pane="bench"]').hidden) renderTargets(); if (!$('[data-pane="explore"]').hidden) renderExList();
     });
     $('#run-all').addEventListener('click', () => { if (CUR) run(testsUnder(S.tree.root)); });
     $('#abort').addEventListener('click', () => { if (BR.running) { brSend({ type: 'abort' }); return; } S.abort = true; log('info', 'Abort: stopping, then cleanup'); });
@@ -2812,8 +3040,9 @@ suite Main PCBA
       const k = e.target.closest('.tb-tk'); if (!k) return;
       const key = k.closest('.tb-target').dataset.target + '.' + k.closest('tr').dataset.tlm;
       if (!X.plotted.includes(key)) X.plotted.push(key);
-      X.tlmSel = key; X.plotOpen = true; savePlot();
+      X.tlmSel = key; X.det = 't'; X.tab = 't'; if (X.narrow) X.sheet = true; else X.drawer = true; savePlot();
       $('#tabs [data-tab="explore"]').click();
+      const row = document.querySelector('#ex-tlm [data-ex="t:' + key + '"]'); if (row) row.scrollIntoView({ block: 'center' });
     });
     targets.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act="can-conn"]'); if (!b) return;
