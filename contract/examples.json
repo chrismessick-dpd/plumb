@@ -1,0 +1,385 @@
+{
+ "about": "Packets each side must accept (valid) or refuse (invalid), checked by tests/test.html (assets/contract.js) and the bridge's tests (bridge/plumb_bridge/contract.py). Made-up devices only.",
+ "valid": [
+  {
+   "type": "hello",
+   "app": "plumb-bridge",
+   "version": "0.4",
+   "contract": 1,
+   "capabilities": [
+    "runner"
+   ]
+  },
+  {
+   "type": "hello",
+   "app": "acme-meter",
+   "version": "1.0.0",
+   "contract": 1,
+   "capabilities": [],
+   "extra": "unknown fields are fine"
+  },
+  {
+   "type": "pair",
+   "token": "123456"
+  },
+  {
+   "type": "unpaired"
+  },
+  {
+   "type": "targets",
+   "id": 1,
+   "targets": [
+    {
+     "contract": 1,
+     "name": "PSU",
+     "title": "Bench supply",
+     "interface": {
+      "kind": "lan",
+      "args": [
+       "192.168.1.40:5025",
+       "scpi"
+      ],
+      "options": {}
+     },
+     "commands": [
+      {
+       "name": "set_voltage",
+       "params": [
+        {
+         "name": "v",
+         "type": "number",
+         "min": 0,
+         "max": 30,
+         "unit": "V"
+        }
+       ],
+       "wire": "VOLT {v}",
+       "returns": null
+      },
+      {
+       "name": "output",
+       "params": [
+        {
+         "name": "state",
+         "type": "choice",
+         "choices": [
+          "on",
+          "off"
+         ]
+        }
+       ],
+       "wire": "OUTP {state}",
+       "returns": null
+      }
+     ],
+     "telemetry": [
+      {
+       "name": "voltage",
+       "unit": "V",
+       "query": "MEAS:VOLT?",
+       "yellow": [
+        4.8,
+        5.2
+       ],
+       "red": [
+        null,
+        5.5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "reach",
+   "targets": {
+    "PSU": {
+     "state": "ready"
+    },
+    "MAIN": {
+     "state": "waiting",
+     "reason": "COM7 is not on USB yet"
+    }
+   }
+  },
+  {
+   "type": "describe",
+   "targets": [
+    {
+     "contract": 1,
+     "name": "METER",
+     "title": "Acme meter",
+     "interface": null,
+     "commands": [],
+     "telemetry": [
+      {
+       "name": "volts",
+       "unit": "V"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "command",
+   "id": 7,
+   "target": "PSU",
+   "command": "set_voltage",
+   "args": {
+    "v": 24
+   }
+  },
+  {
+   "type": "result",
+   "id": 7,
+   "ok": true,
+   "value": "OK"
+  },
+  {
+   "type": "result",
+   "id": "c8",
+   "ok": false,
+   "error": "Refused",
+   "cause": "not_running"
+  },
+  {
+   "type": "watch",
+   "points": [
+    "PSU.voltage",
+    "PSU.current"
+   ],
+   "rate": 4
+  },
+  {
+   "type": "watch",
+   "points": []
+  },
+  {
+   "type": "telemetry",
+   "t": 12.5,
+   "values": {
+    "PSU.voltage": 24.01,
+    "MAIN.state": "RUN"
+   },
+   "errors": {
+    "PSU.current": "no answer"
+   }
+  },
+  {
+   "type": "stop",
+   "id": 9,
+   "target": "NODE"
+  },
+  {
+   "type": "ask",
+   "id": 3,
+   "msg": "Is the LED green?",
+   "choices": [
+    [
+     "Yes",
+     true
+    ],
+    [
+     "No",
+     false
+    ]
+   ]
+  },
+  {
+   "type": "answer",
+   "id": 3,
+   "value": true
+  },
+  {
+   "type": "ask-done",
+   "id": 3
+  },
+  {
+   "type": "log",
+   "kind": "tx",
+   "text": "PSU → VOLT 24"
+  },
+  {
+   "type": "error",
+   "msg": "Load a bench first"
+  },
+  {
+   "type": "bye",
+   "reason": "Stop bridge"
+  },
+  {
+   "type": "load",
+   "bench": {
+    "id": "b1",
+    "name": "Bench",
+    "script": "suite S\n"
+   },
+   "targets": []
+  },
+  {
+   "type": "loaded",
+   "hash": "ab12"
+  },
+  {
+   "type": "run",
+   "ids": [],
+   "hash": "ab12"
+  },
+  {
+   "type": "run",
+   "state": "ended",
+   "results": {}
+  },
+  {
+   "type": "abort"
+  },
+  {
+   "type": "current",
+   "idx": null
+  },
+  {
+   "type": "load",
+   "bench": {
+    "id": "b1",
+    "name": "Bench",
+    "script": "suite S\n"
+   },
+   "targets": [],
+   "pageServed": [
+    "NODE"
+   ]
+  }
+ ],
+ "invalid": [
+  {
+   "about": "no type",
+   "packet": {
+    "app": "x"
+   }
+  },
+  {
+   "about": "an unknown type",
+   "packet": {
+    "type": "launch-missiles"
+   }
+  },
+  {
+   "about": "another contract version",
+   "packet": {
+    "type": "hello",
+    "app": "x",
+    "version": "1",
+    "contract": 2,
+    "capabilities": []
+   }
+  },
+  {
+   "about": "an unknown capability",
+   "packet": {
+    "type": "hello",
+    "app": "x",
+    "version": "1",
+    "contract": 1,
+    "capabilities": [
+     "teleport"
+    ]
+   }
+  },
+  {
+   "about": "a command without args",
+   "packet": {
+    "type": "command",
+    "id": 1,
+    "target": "PSU",
+    "command": "output"
+   }
+  },
+  {
+   "about": "ok as a string",
+   "packet": {
+    "type": "result",
+    "id": 1,
+    "ok": "yes"
+   }
+  },
+  {
+   "about": "a target without its contract",
+   "packet": {
+    "type": "targets",
+    "targets": [
+     {
+      "name": "PSU",
+      "title": "x",
+      "commands": [],
+      "telemetry": []
+     }
+    ]
+   }
+  },
+  {
+   "about": "a param of an unknown type",
+   "packet": {
+    "type": "targets",
+    "targets": [
+     {
+      "contract": 1,
+      "name": "PSU",
+      "title": "x",
+      "interface": null,
+      "commands": [
+       {
+        "name": "c",
+        "params": [
+         {
+          "name": "p",
+          "type": "color"
+         }
+        ]
+       }
+      ],
+      "telemetry": []
+     }
+    ]
+   }
+  },
+  {
+   "about": "a reach state that isn't one",
+   "packet": {
+    "type": "reach",
+    "targets": {
+     "PSU": {
+      "state": "maybe"
+     }
+    }
+   }
+  },
+  {
+   "about": "a negative rate",
+   "packet": {
+    "type": "watch",
+    "points": [],
+    "rate": -1
+   }
+  },
+  {
+   "about": "points as a string",
+   "packet": {
+    "type": "watch",
+    "points": "PSU.voltage"
+   }
+  },
+  {
+   "about": "load with pageServed that is not a list of names",
+   "packet": {
+    "type": "load",
+    "bench": {
+     "id": "b1",
+     "name": "Bench",
+     "script": "suite S\n"
+    },
+    "targets": [],
+    "pageServed": "NODE"
+   }
+  }
+ ]
+}

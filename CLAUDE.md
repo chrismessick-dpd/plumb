@@ -21,16 +21,18 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
 - `tools/stamp_version.py`: writes `assets/version.js` (`PLUMB.VERSION`); an open page reloads itself when the
   site serves another (`checkForUpdate`). Run it after any change to `index.html` or `assets/`.
 - `tests/test.html`: sync tests against `tests/fake-github.js` (copied from Fabcheck), and the conformance check
-  against the bridge's parser (`tests/conformance.js`, `corpus.json`, `python.json`). Serve the tools folder
-  (preview `signoff-suite-alt`, port 8774); the page title becomes PASS, FAIL, or ERROR. 32 tests. It loads
+  against the bridge's parser (`tests/conformance.js`, `corpus.json`, `python.json`), with the app contract's
+  examples and target round trip. Serve the tools folder (preview `signoff-suite-alt`, port 8774); the page title
+  becomes PASS, FAIL, or ERROR. 37 tests. It loads
   `assets/app.js` with `tests/no-ui.js` first (`PLUMB_NO_UI`), so only `PLUMB.lang` (the parser) comes up.
 - `bridge/`: **the bench bridge** (2026-11-24, Chris: the bridge runs the tests; nothing installed by hand, no VISA).
   `python bridge/run.py` sets up `bridge/.venv` (websockets, pyserial, pinned in `requirements.txt`) and serves the
   page on `ws://127.0.0.1:47615` (Origin allowlist plus a pairing code in `bridge/.pairing`). `plumb_bridge/lang.py`
   is a line-for-line port of the page's parser; `runner.py` of its runner; `ifaces.py` has SCPI over LAN, serial
-  lines, and the JSON + CRC device; `sims.py` a SCPI supply and a JSON + CRC thermostat board; `server.py` the
-  WebSocket; `cli.py` `serve`, `run`, `check`, `sim`, `conformance`. Tests: `python -m pytest bridge/tests` (9),
-  `bridge/tests/server_check.py` (13).
+  lines, and the JSON + CRC device; `can.py` the CAN fallback; `sims.py` a SCPI supply, a JSON + CRC thermostat
+  board, and a simulated gs_usb adapter; `contract.py` the app contract; `server.py` the WebSocket; `cli.py` `serve`,
+  `run`, `check`, `sim`, `conformance`; `run.py` also the launch links (`install-launcher`, `add-app`, and the rest).
+  Tests: `python -m pytest bridge/tests` (23), `bridge/tests/server_check.py` (23), `bridge/tests/app_check.py` (12).
   Everything is in `docs/bridge.md`. **A step-language change goes into both parsers**, then `python -m
   plumb_bridge conformance` (from `bridge/`) and the test page. The page's side (`BR`, `brConnect`, `brMsg` in
   `app.js`): the bench panel's Bridge row connects and pairs; while connected, Run goes to the bridge, and its
@@ -38,7 +40,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   Bench and Telemetry tabs read the bridge's live values (`liveRead`, the `watch` message) and send commands through
   it (`brCommand`); `attached(name)` is the bridge's reach while connected. A page another page displaced stops (close
   code 4000) instead of taking the bridge back. Chrome asks once to allow local network access for the hosted page.
-- **CAN targets: WebUSB in the page** (Chris, 2026-12-09: "Yes, WebUSB in the page"; the bridge's CAN removed). An
+- **CAN targets: WebUSB in the page** (Chris, 2026-12-09: "Yes, WebUSB in the page"; the bridge's CAN came back later only as the fallback where the browser has no WebUSB, "Yes, that fallback"). An
   `interface usb gsusb …` target is read and commanded by the page itself (`assets/gsusb.js`, `assets/canlink.js`,
   `docs/can-targets.md`; tests `tests/canlink.html`, 28), ported from the local fork beside this repo (branch
   `can/gsusb-target`, never pushed; delete it once Chris says so). A point names a frame and a field
@@ -50,6 +52,13 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   `readRef`, and `sendCommand` route CAN targets to their link whether or not the bridge is connected; a run of only
   CAN tests stays in the page (`run`). New bench › From a file… makes a bench from a bench file. Never a client's ids
   or fields here: made-up ones only.
+- **The app contract** (2026-12-08, Chris: JSON throughout, text stays the editing view; the bridge the first app
+  and the CAN fallback where WebUSB is missing; targets stored as text, JSON built on send). `docs/app-contract.md`,
+  `contract/plumb-app.schema.json`, `contract/examples.json`, `assets/contract.js` and `bridge/plumb_bridge/contract.py`
+  (text and JSON, a validator), `contract/reference_app.py`. The bridge and page speak only the contract's packets: a
+  packet change goes into the schema, both sides, and the examples. Launch links `plumb-app://start/<id>`
+  (`bridge/run.py install-launcher`): not installed (a registry write, Chris's OK). Open: the page connecting to apps
+  other than the bridge, and a text form for `confirm` and `stop` outside CAN wires.
 - `docs/generator-suite.md`: the survey of a real pytest acceptance suite against Plumb, the plan, and Chris's
   decisions. The real mapping (client names) is private: `C:/Dovetail/scratch/plumb-generator/mapping.md`.
 

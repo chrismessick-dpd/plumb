@@ -591,7 +591,6 @@ suite Main PCBA
   }
 
   async function sendCommand(text, ctx) {
-    if (brLive() && !ctx && !isCan(String(text).split('.')[0].trim())) { log('tx', 'Bench bridge ← ' + text); return brCommand(text); }
     const s = parseStep(text);
     if (s.kind !== 'command') throw new Error('Not a command: ' + text);
     const t = S.defs.targets[s.target];
@@ -612,6 +611,10 @@ suite Main PCBA
       } else { vals[p.name] = a; wireVals[p.name] = a; }
     });
     const wire = c.wire.replace(/\{(\w+)\}/g, (m, k) => wireVals[k]);
+    if (brLive() && !ctx && !isCan(s.target)) {
+      if (isCanTarget(s.target) && !BR.armed[s.target]) throw new Error('Arm sending on ' + s.target + '’s card first');
+      log('tx', 'Bench bridge ← ' + text); return brCommand(s.target, s.cmd, vals);
+    }
     if (isCan(s.target)) return canSend(s.target, s.cmd + (s.args.length ? ' ' + s.args.join(' ') : ''), wire);
     log('tx', s.target + ' → ' + (wire || s.cmd));
     await abortable(LATENCY[t.iface && t.iface.type] || 10);
@@ -857,8 +860,10 @@ suite Main PCBA
   /* ---------- The bench bridge: real targets, run by the Python bridge on this PC (bridge/run.py) ---------- */
   // The page sends the open bench and asks for a run; the bridge runs it and sends back what the rows show. A run
   // goes on if this page closes, and a page that comes back gets its events so far and any question still waiting.
+  // Every packet is the app contract's (docs/app-contract.md): the bench's targets go as contract JSON, and the
+  // bridge runs their canonical text, so both hash the same text.
   const BRIDGE_URL = 'ws://127.0.0.1:47615', BRIDGE_TOKEN = 'plumb.v1.bridge.token';
-  const BR = { ws: null, state: 'off', want: false, targets: {}, hash: null, loadWait: null, running: false, retry: 0, tlm: {}, tlmErr: {}, cmdWait: {} };
+  const BR = { ws: null, state: 'off', want: false, app: null, armed: {}, targets: {}, hash: null, loadWait: null, running: false, retry: 0, tlm: {}, tlmErr: {}, cmdWait: {} };
   function brToken() { try { return localStorage.getItem(BRIDGE_TOKEN) || ''; } catch (e) { return ''; } }
   function brSend(m) { if (BR.ws && BR.ws.readyState === 1) BR.ws.send(JSON.stringify(m)); }
   function brLive() { return BR.state === 'live'; }
@@ -866,7 +871,7 @@ suite Main PCBA
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(defs + '\n\u0000\n' + script));
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
-  function brSetState(st) { BR.state = st; if (st !== 'live') { BR.tlm = {}; BR.tlmErr = {}; } renderBridge(); renderAttach(); brRedraw(); }
+  function brSetState(st) { BR.state = st; if (st !== 'live') { BR.tlm = {}; BR.tlmErr = {}; BR.armed = {}; } renderBridge(); renderAttach(); brRedraw(); }
   function brRedraw() { try { renderTargets(); renderExList(); } catch (e) { /* before the page is up */ } }
   function brConnect() {
     BR.want = true;
@@ -875,7 +880,7 @@ suite Main PCBA
     let ws;
     try { ws = new WebSocket(BRIDGE_URL); } catch (e) { brSetState('off'); return; }
     BR.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: brToken() }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'pair', token: brToken() }));
     ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } brMsg(m); };
     ws.onclose = (e) => {
       if (BR.ws !== ws) return;
@@ -897,19 +902,33 @@ suite Main PCBA
     try { localStorage.setItem(BRIDGE_TOKEN, String(code).trim()); } catch (e) { /* storage off */ }
     brSetState('connecting'); brConnect();
   }
+  // The open bench's targets as contract JSON (a CAN target marks its confirm and stop commands), and their text.
+  function canFlags(c, t) {
+    if (!PlumbCan.isCanIface(t.iface)) return null;
+    try { const x = PlumbCan.compileCommands(c.wire); return { confirm: x.some((y) => y.confirm), stop: x.every((y) => y.stop) }; } catch (e) { return null; }
+  }
+  function brTargets() { const t = PlumbContract.targetsOf(S.defs, canFlags); return { targets: t, text: PlumbContract.defsText(t) }; }
   function brLoad() {
     if (!brLive() || !CUR) return Promise.resolve(null);
     return new Promise((resolve) => {
       BR.loadWait = resolve;
-      brSend({ type: 'load', bench: { id: CUR, name: (ST.get(CUR) || { meta: {} }).meta.name, defs: S.defsText, script: S.text } });
+      // pageServed: the CAN targets this page drives over WebUSB, which the bridge must never open (one adapter, one driver).
+      const pageServed = Object.keys((S.defs && S.defs.targets) || {}).filter(isCan);
+      brSend({ type: 'load', bench: { id: CUR, name: (ST.get(CUR) || { meta: {} }).meta.name, script: S.text }, targets: brTargets().targets, pageServed });
     });
+  }
+  // Live values: every point the bridge serves (not CAN ones, which the page reads itself).
+  function brWatch() {
+    const pts = [];
+    Object.values((S.defs && S.defs.targets) || {}).forEach((t) => { if (!isCan(t.name)) t.order.forEach((k) => pts.push(t.name + '.' + k)); });
+    brSend({ type: 'watch', points: pts, rate: 4 });
   }
   let brLoadTimer = 0;
   function brLoadSoon() { if (!brLive() || BR.running) return; clearTimeout(brLoadTimer); brLoadTimer = setTimeout(brLoad, 600); }
   function brRunStarted() {
     BR.running = true; S.running = true; S.abort = false;
     $('#abort').disabled = false; $('#run-all').disabled = true; $('#script').readOnly = true;
-    renderRows();
+    renderRows(); renderBridge();
   }
   // The bridge answered its own question (Abort, or the run ended): the dialog goes without sending an answer.
   function brCloseAsk() { BR.ask = null; $('#modal').hidden = true; $('#modal-btns').onclick = null; }
@@ -917,12 +936,12 @@ suite Main PCBA
     if (BR.ask != null) brCloseAsk();
     BR.running = false; S.running = false; S.abort = false; S.current = null;
     $('#abort').disabled = true; $('#run-all').disabled = false; $('#script').readOnly = false;
-    renderRows(); renderSummary(); renderEvidence();
+    renderRows(); renderSummary(); renderEvidence(); renderBridge();
   }
   async function brRun(tests) {
     const loaded = await brLoad();
     if (!loaded) return;
-    const mine = await brHash(S.defsText, S.text);
+    const mine = await brHash(brTargets().text, S.text);
     if (mine !== BR.hash) { toast('The bridge has another copy of this bench; try again'); return; }
     brSend({ type: 'run', ids: tests.map((t) => t.id), hash: mine });
   }
@@ -935,31 +954,41 @@ suite Main PCBA
     if (!(ref in BR.tlm)) throw new Error('no reading yet');
     return BR.tlm[ref];
   }
-  function brCommand(text) {
+  function brCommand(target, command, args) {
     return new Promise((resolve, reject) => {
       const id = BR.nextCmd = (BR.nextCmd || 0) + 1;
       BR.cmdWait[id] = { resolve, reject };
-      brSend({ type: 'command', id, text });
+      brSend({ type: 'command', id, target, command, args });
       setTimeout(() => { if (BR.cmdWait[id]) { delete BR.cmdWait[id]; reject(new Error('The bridge didn\u2019t answer')); } }, 15000);
     });
   }
   function brMsg(m) {
     switch (m.type) {
-      case 'tlm': // merged: an instrument the bridge asks once a second isn't in every snapshot
+      case 'telemetry': // merged: an instrument the bridge asks once a second isn't in every packet
         Object.entries(m.values || {}).forEach(([k, v]) => { BR.tlm[k] = v; delete BR.tlmErr[k]; });
         Object.entries(m.errors || {}).forEach(([k, e]) => { BR.tlmErr[k] = e; delete BR.tlm[k]; });
         break;
-      case 'command-result': { const w = BR.cmdWait[m.id]; if (w) { delete BR.cmdWait[m.id]; m.error ? w.reject(new Error(m.error)) : w.resolve(m.value == null ? '' : m.value); } break; }
+      case 'result': { const w = BR.cmdWait[m.id]; if (w) { delete BR.cmdWait[m.id]; !m.ok ? w.reject(new Error(m.error || 'Failed')) : w.resolve(m.value == null ? '' : m.value); } break; }
       case 'unpaired': BR.state = 'pair'; renderBridge(); break;
-      case 'ready':
+      case 'hello':
+        if (m.contract !== PlumbContract.CONTRACT) { toast('The bench bridge speaks contract ' + m.contract + '; this page needs ' + PlumbContract.CONTRACT + '. Update the bridge.'); brDisconnect(); break; }
+        BR.app = m;
+        if (BR.started && Date.now() - BR.started < 60000) { try { localStorage.setItem(LAUNCHER_KEY, 'ok'); } catch (e) { /* storage off */ } BR.started = 0; }
         brSetState('live'); log('info', 'Bench bridge ' + m.version + ' connected: runs go to the real targets');
-        brSend({ type: 'watch', on: true });
+        brWatch();
         if (m.running) brRunStarted(); else brLoad();
         break;
-      case 'loaded': case 'targets':
-        BR.targets = m.targets || {}; if (m.hash) BR.hash = m.hash; renderAttach(); brRedraw();
+      case 'loaded':
+        BR.hash = m.hash;
         if (BR.loadWait) { const r = BR.loadWait; BR.loadWait = null; r(m); }
+        brWatch();
         break;
+      case 'reach': // the contract's states, kept in the page's own shape
+        BR.targets = {};
+        Object.entries(m.targets || {}).forEach(([k, x]) => { BR.targets[k] = { ok: x.state !== 'no', waiting: x.state === 'waiting', reason: x.reason || '' }; });
+        renderAttach(); brRedraw();
+        break;
+      case 'bye': log('info', 'Bench bridge stopped: its adapters are free'); toast('Bench bridge stopped'); brDisconnect(); break;
       case 'log': log(m.kind, m.text); break;
       case 'current': S.current = m.idx; renderRows(); break;
       case 'step': { const n = S.tree && S.tree.nodes.find((x) => x.idx === m.idx); if (n) stepRes(n, { verdict: m.verdict, value: m.value, limit: m.limit, note: m.note }); break; }
@@ -976,6 +1005,23 @@ suite Main PCBA
       case 'error': toast('Bench bridge: ' + m.msg); log('error', 'Bench bridge: ' + m.msg); break;
     }
   }
+  // Start bridge: opens plumb-app://start/bridge, which a one-time `python bridge/run.py install-launcher` registers on
+  // Windows (it starts only apps listed on that PC); the browser asks once to allow it. The page can't see whether the
+  // link is installed, so it says how to install it when nothing connects, until a start has worked in this browser.
+  const LAUNCHER_KEY = 'plumb.v1.bridge.launcher';
+  function brStart() {
+    BR.started = Date.now();
+    try { window.location.href = 'plumb-app://start/bridge'; } catch (e) { /* no handler: the hint below says what to do */ }
+    BR.want = true; clearTimeout(BR.retry);
+    setTimeout(brConnect, 1500);
+    clearTimeout(BR.startHint);
+    BR.startHint = setTimeout(() => {
+      if (BR.state === 'live') return;
+      let worked = false; try { worked = localStorage.getItem(LAUNCHER_KEY) === 'ok'; } catch (e) { /* storage off */ }
+      toast(worked ? 'The bridge hasn’t answered yet: check its window, or start it with python bridge/run.py'
+        : 'Nothing started? Install the launcher once on this PC: python bridge/run.py install-launcher (or start the bridge with python bridge/run.py)');
+    }, 12000);
+  }
   function renderBridge() {
     const el = $('#bridge-row'); if (!el) return;
     const st = BR.state;
@@ -985,7 +1031,9 @@ suite Main PCBA
     if (st === 'connecting') BR.hintTimer = setTimeout(() => { if (BR.state === 'connecting') toast('Still connecting: start the bridge (python bridge/run.py), and if Chrome asks to allow access to devices on your local network, choose Allow'); }, 4000);
     el.innerHTML = '<span class="tb-chip' + (st === 'live' ? '' : ' off') + '" title="The bench bridge runs tests on real targets from this PC: python bridge/run.py">' + (st === 'live' ? '✓ ' : '') + label + '</span>' +
       (st === 'pair' ? '<input class="tb-pin tb-bridge-code" id="bridge-code" placeholder="Code" inputmode="numeric" autocomplete="off" title="The pairing code the bridge printed when it started"><button class="btn btn-plain" id="bridge-pair">Pair</button>' : '') +
-      '<button class="btn btn-plain" id="bridge-btn">' + (st === 'off' ? 'Connect' : 'Disconnect') + '</button>';
+      (st === 'off' ? '<button class="btn btn-plain" id="bridge-start" title="Starts the bench bridge on this PC (needs the launcher: python bridge/run.py install-launcher, once)">Start bridge</button>' : '') +
+      '<button class="btn btn-plain" id="bridge-btn">' + (st === 'off' ? 'Connect' : 'Disconnect') + '</button>' +
+      (st === 'live' ? '<button class="btn btn-plain" id="bridge-quit" title="Stops the bridge on this PC and frees its adapters"' + (BR.running ? ' disabled' : '') + '>Stop bridge</button>' : '');
     $('.tb-labctl-head').textContent = st === 'live' ? 'Bench bridge' : 'Simulated bench';
     $('#ctl-fault-row').hidden = st === 'live';
     $('#runs-note').textContent = st === 'live' ? 'Runs go to the real targets through the bench bridge' : 'Runs are simulated until you connect the bench bridge';
@@ -1591,7 +1639,19 @@ suite Main PCBA
   }
   /* CAN targets: read and commanded in this page over WebUSB (assets/canlink.js), whether or not the bridge is
      connected (Chris, 2026-12-09: CAN runs in the page, with no Python). */
-  function isCan(name) { const t = S.defs && S.defs.targets[name]; return !!(t && PlumbCan.isCanIface(t.iface)); }
+  // Where WebUSB is missing (Firefox, Safari, a locked-down browser) and the bridge reports the can capability, a CAN
+  // target goes to the bridge like any other (the app contract's fallback): isCan is false, so reads, commands, live
+  // values, and runs all route there. Its card keeps the page's fences: the stop button, and Arm sending.
+  function canByBridge() { return !navigator.usb && brLive() && !!(BR.app && (BR.app.capabilities || []).includes('can')); }
+  function isCanTarget(name) { const t = S.defs && S.defs.targets[name]; return !!(t && PlumbCan.isCanIface(t.iface)); }
+  function isCan(name) { return isCanTarget(name) && !canByBridge(); }
+  function brCanRow(t) {
+    const sends = canSendsOn(t), armed = !!BR.armed[t.name];
+    if (!sends) return '';
+    return '<div class="tb-canbox"><div class="tb-can">' + canStops(t).map((c) => '<button class="btn tb-stop" data-act="br-stop" data-cmd="' + esc(c.name) + '" title="Sends ' + esc(c.name) + ' through the bridge at once: no arming, no question">■ ' + esc(c.name) + '</button>').join('') +
+      '<label class="tb-arm' + (armed ? ' on' : '') + '" title="Commands other than the stop button send only while this is on. It turns off when the bridge disconnects."><input type="checkbox" data-act="br-arm"' + (armed ? ' checked' : '') + '> Arm sending</label>' +
+      '<span class="tb-canstat tb-dim">Through the bench bridge: this browser has no WebUSB</span></div></div>';
+  }
   function canRead(tn, k) {
     const t = S.defs.targets[tn], tl = t && t.telemetry[k];
     if (!tl) throw new Error(tn + ' has no telemetry ' + k);
@@ -1667,6 +1727,7 @@ suite Main PCBA
         (can ? '<span class="tb-t-state"><i' + (att ? ' class="ok"' : '') + '></i>' + CAN_STATE[PlumbCan.link(t.name).state] + '</span></div>'
           : '<span class="tb-t-state"' + (brLive() && bt.reason ? ' title="' + esc(bt.reason) + '"' : '') + '>' + (brLive() && bt.waiting ? '<i></i>Waiting for it' : att ? '<i class="ok"></i>' + (brLive() ? 'Reached' : 'Attached') : '<i></i>' + (brLive() ? 'Not reachable' : 'Not attached')) + '</span></div>') +
         '<div class="tb-t-iface"><span class="tb-chip">' + esc(ip.label) + '</span><span class="tb-dim">' + esc(ip.path) + (can ? '' : brLive() ? ' · through the bench bridge' : ' · simulated here') + '</span></div>' +
+        (!can && isCanTarget(t.name) && brLive() ? brCanRow(t) : '') +
         (can ? canRow(t) + canLint.filter((x) => x.target === t.name).map((x) => '<div class="tb-lintmark">✕ ' + esc(x.msg) + '</div>').join('') : '') +
         (t.order.length ? '<table class="tb-tlm"><tbody>' + t.order.map((k) => {
           const tl = t.telemetry[k];
@@ -1816,7 +1877,7 @@ suite Main PCBA
     if (document.querySelector('[data-pane="bench"]').hidden) return;
     document.querySelectorAll('.tb-target').forEach((el) => {
       const t = T[el.dataset.target]; if (!t) return;
-      const cs = el.querySelector('.tb-canstat'); if (cs) cs.textContent = canStat(t.name);
+      const cs = el.querySelector('.tb-canstat'); if (cs && isCan(t.name)) cs.textContent = canStat(t.name);
       el.querySelectorAll('tr[data-tlm]').forEach((tr) => {
         const k = tr.dataset.tlm, tl = t.telemetry[k];
         let v, err = null; try { v = liveRead(t.name, k); } catch (e) { err = e.message; }
@@ -2647,6 +2708,8 @@ suite Main PCBA
     $('#abort').addEventListener('click', () => { if (BR.running) { brSend({ type: 'abort' }); return; } S.abort = true; log('info', 'Abort: stopping, then cleanup'); });
     $('#bridge-row').addEventListener('click', (e) => {
       if (e.target.id === 'bridge-btn') { BR.state === 'off' ? brConnect() : brDisconnect(); }
+      if (e.target.id === 'bridge-start') brStart();
+      if (e.target.id === 'bridge-quit') brSend({ type: 'bye' });
       if (e.target.id === 'bridge-pair') { const v = $('#bridge-code').value.trim(); if (v) brPair(v); }
     });
     $('#bridge-row').addEventListener('keydown', (e) => { if (e.target.id === 'bridge-code' && e.key === 'Enter') { const v = e.target.value.trim(); if (v) brPair(v); } });
@@ -2761,6 +2824,17 @@ suite Main PCBA
       const t = b.closest('.tb-target').dataset.target, c = S.defs.targets[t].commands[b.dataset.cmd];
       try { await canSend(t, c.name, c.wire); toast(t + ' ' + c.name + ': ' + PlumbCan.link(t).lastSend.result); }
       catch (err) { toast(t + ' ' + c.name + ' ✕ ' + err.message); }
+    });
+    targets.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act="br-stop"]'); if (!b) return;
+      const t = b.closest('.tb-target').dataset.target, id = BR.nextCmd = (BR.nextCmd || 0) + 1;
+      BR.cmdWait[id] = { resolve: (v) => toast(t + ' stop: ' + v), reject: (err) => toast(t + ' stop ✕ ' + err.message) };
+      log('tx', 'Bench bridge ← ' + t + ' stop');
+      brSend({ type: 'stop', id, target: t });
+    });
+    targets.addEventListener('change', (e) => {
+      const b = e.target.closest('[data-act="br-arm"]'); if (!b) return;
+      BR.armed[b.closest('.tb-target').dataset.target] = b.checked; renderTargets();
     });
     targets.addEventListener('change', (e) => {
       const b = e.target.closest('[data-act="can-arm"]'); if (!b) return;

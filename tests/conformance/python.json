@@ -3022,6 +3022,455 @@
    "target": "DEV"
   }
  ],
+ "targetText": [
+  "target PSU \"Bench power supply\"\n  interface lan 192.168.1.40:5025 scpi\n  command output state=on|off \"OUTP {state}\"\n  command set_voltage v=0..30V \"VOLT {v}\"\n  command set_current_limit i=0..3A \"CURR {i}\"\n  telemetry voltage V \"MEAS:VOLT?\"\n  telemetry current A \"MEAS:CURR?\" yellow 0..0.4 red 0..0.5\n\ntarget SCOPE \"Oscilloscope\"\n  interface usb usbtmc 1AB1:04CE\n  command measure ch=1..4 what=vpp|freq|mean|duty \":MEAS:ITEM? {what},CHAN{ch}\" -> value\n  command autoscale \":AUT\"\n  telemetry ch1_vpp V \":MEAS:ITEM? VPP,CHAN1\" yellow 0..0.04 red 0..0.05\n  telemetry ch2_freq Hz \":MEAS:ITEM? FREQ,CHAN2\"\n\ntarget LOGIC \"Logic analyzer\"\n  interface usb sigrok fx2lafw\n  command arm proto=uart|i2c rate \"arm {proto} {rate}\"\n  command read \"read\" -> text\n\ntarget MAIN \"Main PCBA (board under test)\"\n  interface serial COM7 115200 line\n  command relay n=1..2 state=on|off \"relay {n} {state}\"\n  command set_point t=5..35°C \"setpoint {t}\"\n  command reboot \"reboot\"\n  telemetry state - \"status?\"\n  telemetry fw_version - \"version?\"\n  telemetry rail_3v3 V \"status?\" yellow 3.2..3.4 red 3.1..3.5\n  telemetry temp °C \"status?\" yellow 0..45 red 0..60\n  telemetry relay1 - \"status?\"\n  telemetry relay2 - \"status?\"\n",
+  "target PSU \"Supply\"\n  interface lan 10.0.0.7:5025 scpi\n  command output state=on|off \"OUTP {state}\"\n  command set_voltage v=0..30V \"VOLT {v}\"\n  command bad x \"X\"\n  command any a b=1.. \"A {a}\" -> value\n  telemetry voltage V \"MEAS:VOLT?\" yellow 0..25 red 0..28\n  telemetry current A \"MEAS:CURR?\"\n  telemetry nope V \"Q\"\n\ntarget DEV \"Device\"\n  interface serial socket://127.0.0.1:9001 json-crc16\n  command ping \"msg ping\" -> ack\n  telemetry state - \"field state\"\n  telemetry fault_A - \"bit faultFlags 5\"\n  telemetry temp °C \"field temp ÷10\"\n",
+  "",
+  "target X \"x\"\n"
+ ],
+ "targets": [
+  [
+   {
+    "commands": [
+     {
+      "name": "output",
+      "params": [
+       {
+        "choices": [
+         "on",
+         "off"
+        ],
+        "name": "state",
+        "type": "choice"
+       }
+      ],
+      "returns": null,
+      "wire": "OUTP {state}"
+     },
+     {
+      "name": "set_voltage",
+      "params": [
+       {
+        "max": 30.0,
+        "min": 0.0,
+        "name": "v",
+        "type": "number",
+        "unit": "V"
+       }
+      ],
+      "returns": null,
+      "wire": "VOLT {v}"
+     },
+     {
+      "name": "set_current_limit",
+      "params": [
+       {
+        "max": 3.0,
+        "min": 0.0,
+        "name": "i",
+        "type": "number",
+        "unit": "A"
+       }
+      ],
+      "returns": null,
+      "wire": "CURR {i}"
+     }
+    ],
+    "contract": 1,
+    "interface": {
+     "args": [
+      "192.168.1.40:5025",
+      "scpi"
+     ],
+     "kind": "lan",
+     "options": {}
+    },
+    "name": "PSU",
+    "telemetry": [
+     {
+      "name": "voltage",
+      "query": "MEAS:VOLT?",
+      "unit": "V"
+     },
+     {
+      "name": "current",
+      "query": "MEAS:CURR?",
+      "red": [
+       0.0,
+       0.5
+      ],
+      "unit": "A",
+      "yellow": [
+       0.0,
+       0.4
+      ]
+     }
+    ],
+    "title": "Bench power supply"
+   },
+   {
+    "commands": [
+     {
+      "name": "measure",
+      "params": [
+       {
+        "max": 4.0,
+        "min": 1.0,
+        "name": "ch",
+        "type": "number",
+        "unit": ""
+       },
+       {
+        "choices": [
+         "vpp",
+         "freq",
+         "mean",
+         "duty"
+        ],
+        "name": "what",
+        "type": "choice"
+       }
+      ],
+      "returns": "value",
+      "wire": ":MEAS:ITEM? {what},CHAN{ch}"
+     },
+     {
+      "name": "autoscale",
+      "params": [],
+      "returns": null,
+      "wire": ":AUT"
+     }
+    ],
+    "contract": 1,
+    "interface": {
+     "args": [
+      "usbtmc",
+      "1AB1:04CE"
+     ],
+     "kind": "usb",
+     "options": {}
+    },
+    "name": "SCOPE",
+    "telemetry": [
+     {
+      "name": "ch1_vpp",
+      "query": ":MEAS:ITEM? VPP,CHAN1",
+      "red": [
+       0.0,
+       0.05
+      ],
+      "unit": "V",
+      "yellow": [
+       0.0,
+       0.04
+      ]
+     },
+     {
+      "name": "ch2_freq",
+      "query": ":MEAS:ITEM? FREQ,CHAN2",
+      "unit": "Hz"
+     }
+    ],
+    "title": "Oscilloscope"
+   },
+   {
+    "commands": [
+     {
+      "name": "arm",
+      "params": [
+       {
+        "choices": [
+         "uart",
+         "i2c"
+        ],
+        "name": "proto",
+        "type": "choice"
+       },
+       {
+        "name": "rate",
+        "type": "any"
+       }
+      ],
+      "returns": null,
+      "wire": "arm {proto} {rate}"
+     },
+     {
+      "name": "read",
+      "params": [],
+      "returns": "text",
+      "wire": "read"
+     }
+    ],
+    "contract": 1,
+    "interface": {
+     "args": [
+      "sigrok",
+      "fx2lafw"
+     ],
+     "kind": "usb",
+     "options": {}
+    },
+    "name": "LOGIC",
+    "telemetry": [],
+    "title": "Logic analyzer"
+   },
+   {
+    "commands": [
+     {
+      "name": "relay",
+      "params": [
+       {
+        "max": 2.0,
+        "min": 1.0,
+        "name": "n",
+        "type": "number",
+        "unit": ""
+       },
+       {
+        "choices": [
+         "on",
+         "off"
+        ],
+        "name": "state",
+        "type": "choice"
+       }
+      ],
+      "returns": null,
+      "wire": "relay {n} {state}"
+     },
+     {
+      "name": "set_point",
+      "params": [
+       {
+        "max": 35.0,
+        "min": 5.0,
+        "name": "t",
+        "type": "number",
+        "unit": "°C"
+       }
+      ],
+      "returns": null,
+      "wire": "setpoint {t}"
+     },
+     {
+      "name": "reboot",
+      "params": [],
+      "returns": null,
+      "wire": "reboot"
+     }
+    ],
+    "contract": 1,
+    "interface": {
+     "args": [
+      "COM7",
+      "115200",
+      "line"
+     ],
+     "kind": "serial",
+     "options": {}
+    },
+    "name": "MAIN",
+    "telemetry": [
+     {
+      "name": "state",
+      "query": "status?",
+      "unit": ""
+     },
+     {
+      "name": "fw_version",
+      "query": "version?",
+      "unit": ""
+     },
+     {
+      "name": "rail_3v3",
+      "query": "status?",
+      "red": [
+       3.1,
+       3.5
+      ],
+      "unit": "V",
+      "yellow": [
+       3.2,
+       3.4
+      ]
+     },
+     {
+      "name": "temp",
+      "query": "status?",
+      "red": [
+       0.0,
+       60.0
+      ],
+      "unit": "°C",
+      "yellow": [
+       0.0,
+       45.0
+      ]
+     },
+     {
+      "name": "relay1",
+      "query": "status?",
+      "unit": ""
+     },
+     {
+      "name": "relay2",
+      "query": "status?",
+      "unit": ""
+     }
+    ],
+    "title": "Main PCBA (board under test)"
+   }
+  ],
+  [
+   {
+    "commands": [
+     {
+      "name": "output",
+      "params": [
+       {
+        "choices": [
+         "on",
+         "off"
+        ],
+        "name": "state",
+        "type": "choice"
+       }
+      ],
+      "returns": null,
+      "wire": "OUTP {state}"
+     },
+     {
+      "name": "set_voltage",
+      "params": [
+       {
+        "max": 30.0,
+        "min": 0.0,
+        "name": "v",
+        "type": "number",
+        "unit": "V"
+       }
+      ],
+      "returns": null,
+      "wire": "VOLT {v}"
+     },
+     {
+      "name": "bad",
+      "params": [
+       {
+        "name": "x",
+        "type": "any"
+       }
+      ],
+      "returns": null,
+      "wire": "X"
+     },
+     {
+      "name": "any",
+      "params": [
+       {
+        "name": "a",
+        "type": "any"
+       },
+       {
+        "max": null,
+        "min": 1.0,
+        "name": "b",
+        "type": "number",
+        "unit": ""
+       }
+      ],
+      "returns": "value",
+      "wire": "A {a}"
+     }
+    ],
+    "contract": 1,
+    "interface": {
+     "args": [
+      "10.0.0.7:5025",
+      "scpi"
+     ],
+     "kind": "lan",
+     "options": {}
+    },
+    "name": "PSU",
+    "telemetry": [
+     {
+      "name": "voltage",
+      "query": "MEAS:VOLT?",
+      "red": [
+       0.0,
+       28.0
+      ],
+      "unit": "V",
+      "yellow": [
+       0.0,
+       25.0
+      ]
+     },
+     {
+      "name": "current",
+      "query": "MEAS:CURR?",
+      "unit": "A"
+     },
+     {
+      "name": "nope",
+      "query": "Q",
+      "unit": "V"
+     }
+    ],
+    "title": "Supply"
+   },
+   {
+    "commands": [
+     {
+      "name": "ping",
+      "params": [],
+      "returns": "ack",
+      "wire": "msg ping"
+     }
+    ],
+    "contract": 1,
+    "interface": {
+     "args": [
+      "socket://127.0.0.1:9001",
+      "json-crc16"
+     ],
+     "kind": "serial",
+     "options": {}
+    },
+    "name": "DEV",
+    "telemetry": [
+     {
+      "name": "state",
+      "query": "field state",
+      "unit": ""
+     },
+     {
+      "name": "fault_A",
+      "query": "bit faultFlags 5",
+      "unit": ""
+     },
+     {
+      "name": "temp",
+      "query": "field temp ÷10",
+      "unit": "°C"
+     }
+    ],
+    "title": "Device"
+   }
+  ],
+  [],
+  [
+   {
+    "commands": [],
+    "contract": 1,
+    "interface": null,
+    "name": "X",
+    "telemetry": [],
+    "title": "x"
+   }
+  ]
+ ],
  "trim": [
   "0.00005",
   "24",

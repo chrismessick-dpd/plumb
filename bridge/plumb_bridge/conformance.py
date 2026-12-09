@@ -9,7 +9,7 @@ import math
 import os
 import re
 
-from . import lang
+from . import contract, lang
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUMB = os.path.normpath(os.path.join(HERE, '..', '..'))
@@ -72,6 +72,8 @@ def build():
         'fmt': [lang.fmt_qty(v, u) for v, u in c['fmt']],
         'trim': [lang.trim_num(v, d) for v, d in c['trim']],
         'benches': [{'name': b['name'], 'defs': lang.parse_defs(b['defs']), 'script': script_out(b['script'], b['defs'])} for b in benches],
+        'targets': [contract.targets_of(lang.parse_defs(b['defs'])) for b in benches],
+        'targetText': [contract.defs_text(contract.targets_of(lang.parse_defs(b['defs']))) for b in benches],
     }
     return norm(out)
 

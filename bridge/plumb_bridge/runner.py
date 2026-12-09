@@ -59,6 +59,7 @@ class Runner:
         self.defs = lang.parse_defs(defs_text)
         self.tree = lang.parse_script(script_text)
         self.text = script_text
+        self.elsewhere = {}           # {name: reason}: targets another program serves (the page's CAN); never opened here
         self.station = station or {}
         out = emit or (lambda e: None)
 
@@ -80,6 +81,8 @@ class Runner:
     async def iface(self, name):
         if name in self.ifaces:
             return self.ifaces[name]
+        if name in self.elsewhere:
+            raise ifaces.BridgeError(self.elsewhere[name])
         t = self.defs['targets'].get(name)
         if not t:
             raise ifaces.BridgeError('No target ' + name)
@@ -155,8 +158,15 @@ class Runner:
             else:
                 vals[p['name']] = wire_vals[p['name']] = a
         wire = re.sub(r'\{(\w+)\}', lambda m: str(wire_vals.get(m.group(1), 'undefined')), c['wire'])
-        self.log('tx', s['target'] + ' → ' + (wire or s['cmd']))
         i = await self.iface(s['target'])
+        ask = getattr(i, 'confirm_text', None)
+        frames = ask(wire) if ask else None
+        if frames:
+            ok = await self.ask_operator('Send %s.%s? It sends %s' % (s['target'], s['cmd'], frames), [['Send', True], ['Cancel', False]])
+            if ok is not True:
+                self.log('info', 'Not sent: %s.%s (the operator said no)' % (s['target'], s['cmd']))
+                raise ifaces.BridgeError('Not sent: the operator said no')
+        self.log('tx', s['target'] + ' → ' + (wire or s['cmd']))
         r = await asyncio.to_thread(i.command, s['cmd'], wire, vals, c['returns'])
         if s['into'] and ctx is not None:
             ctx['vars'][s['into']] = {'v': r, 'unit': ''}

@@ -33,7 +33,9 @@ window.PlumbConformance = async function (ok) {
     steps: c.steps.map((s) => L.parseStep(s)),
     fmt: c.fmt.map(([v, u]) => L.fmtQty(v, u)),
     trim: c.trim.map(([v, d]) => L.trimNum(v, d)),
-    benches: benches.map((b) => ({ name: b.name, defs: L.parseDefs(b.defs), script: scriptOut(b.script, b.defs) }))
+    benches: benches.map((b) => ({ name: b.name, defs: L.parseDefs(b.defs), script: scriptOut(b.script, b.defs) })),
+    targets: benches.map((b) => window.PlumbContract.targetsOf(L.parseDefs(b.defs))),
+    targetText: benches.map((b) => window.PlumbContract.defsText(window.PlumbContract.targetsOf(L.parseDefs(b.defs))))
   });
   // Deep compare, numbers to a relative 1e-12; report the first few differences by path.
   const diffs = [];
@@ -47,8 +49,20 @@ window.PlumbConformance = async function (ok) {
     }
     if (a !== b && !(a == null && b == null)) diffs.push(path + ': page ' + JSON.stringify(a) + ', bridge ' + JSON.stringify(b));
   };
-  ['qty', 'cond', 'condText', 'condPass', 'steps', 'fmt', 'trim', 'benches'].forEach((k) => {
+  ['qty', 'cond', 'condText', 'condPass', 'steps', 'fmt', 'trim', 'benches', 'targets', 'targetText'].forEach((k) => {
     const before = diffs.length; cmp(js[k], py[k], k);
     ok(diffs.length === before, 'the bridge parses ' + k + ' as the page does', diffs.slice(before).join('; '));
   });
+  // The app contract: the shared examples, and text → JSON → text as a fixed point over every bench.
+  const C = window.PlumbContract;
+  const [schema, ex] = await Promise.all([fetch('../contract/plumb-app.schema.json?nc=' + Date.now()).then((r) => r.json()), fetch('../contract/examples.json?nc=' + Date.now()).then((r) => r.json())]);
+  const refused = ex.valid.filter((p) => C.validate(schema, p).length).map((p) => p.type + ': ' + C.validate(schema, p).join('; '));
+  ok(!refused.length, 'the contract accepts every valid example', refused.join(' | '));
+  const accepted = ex.invalid.filter((x) => !C.validate(schema, x.packet).length).map((x) => x.about);
+  ok(!accepted.length, 'the contract refuses every invalid example', accepted.join(', '));
+  const moved = benches.filter((b) => {
+    const t1 = C.targetsOf(L.parseDefs(b.defs)), txt = C.defsText(t1), t2 = C.targetsOf(L.parseDefs(txt));
+    return JSON.stringify(t1) !== JSON.stringify(t2) || C.defsText(t2) !== txt || t1.some((t) => C.validate(schema, t, 'target').length);
+  }).map((b) => b.name);
+  ok(!moved.length, 'targets go text → JSON → text and back unchanged, and every one is a valid target', moved.join(', '));
 };

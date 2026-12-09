@@ -17,8 +17,8 @@ python bridge/run.py
 ```
 
 The first run creates a private Python environment beside it (`bridge/.venv`, git-ignored). It installs two
-pinned packages into that environment, nowhere else: `websockets` for the page's link, and `pyserial` for serial
-and USB serial ports (`bridge/requirements.txt`). Later runs start at once. It needs Python 3.10 or newer.
+pinned packages into that environment, nowhere else: `websockets` for the page's link, `pyserial` for serial
+and USB serial ports, and `pyusb` with a bundled libusb for CAN adapters (`bridge/requirements.txt`). Later runs start at once. It needs Python 3.10 or newer.
 
 It prints a **pairing code**. In Plumb, the bench panel's Bridge row has Connect, then Pair with that code; the
 page remembers it. The first time, Chrome asks whether the site may access devices on your local network (an https page
@@ -30,6 +30,11 @@ that file is deleted. Ctrl+C stops the bridge; a run that's going is meant to ab
 Other commands: `python bridge/run.py run BENCH.json --tests PWR-01,PWR-02 --operator console` runs tests with no
 browser (a bench file is what `plumb_data` keeps). `check BENCH.json` reads a bench and lists problems. `sim`
 starts the simulated supply and board.
+
+**Start bridge from the page** (Windows): `python bridge/run.py install-launcher` once registers `plumb-app:` links for
+this user and lists the bridge; the Bridge row's Start bridge then opens `plumb-app://start/bridge`, and Stop bridge
+stops it (refused during a run), freeing its adapters. `--dry-run` shows the registry values first; see
+`docs/app-contract.md`, section 5. Not installed on Chris's PC yet.
 
 ## Who may use it
 
@@ -43,25 +48,28 @@ The bridge runs test steps, including their Python, on the bench PC, so:
 
 ## How the page and the bridge talk
 
-There is one WebSocket, `ws://127.0.0.1:47615`, with JSON messages both ways.
+There is one WebSocket, `ws://127.0.0.1:47615`, and its packets are the **app contract**'s
+(`docs/app-contract.md`, `contract/plumb-app.schema.json`), with the bridge's `runner` capability. Every packet from
+the page is checked against the schema; one that fails is answered with `error`.
 
-| From | Message | Meaning |
+| From | Packet | Meaning |
 | --- | --- | --- |
-| page | `hello {token}` | the pairing code |
-| page | `load {bench: {id, name, defs, script}}` | the bench the page shows; the bridge answers `loaded {hash, targets}` |
+| page | `pair {token}` | the pairing code |
+| page | `load {bench: {id, name, script}, targets, pageServed}` | the bench the page shows, its targets as contract JSON (`pageServed`: the CAN targets the page drives over WebUSB, which the bridge keeps in the bench but never opens, so it never contends for an adapter, and reports `no`); answered with `loaded {hash, name}` and `reach`. The bridge runs the targets' canonical text, which the page hashes too |
+| page | `targets {id, targets}` | new targets for the loaded bench; answered with `reach` |
 | page | `run {ids, hash}` | runs those tests (all, in order, when `ids` is empty) |
 | page | `abort` | stops at the next step; cleanup still runs |
 | page | `answer {id, value}` | the operator's answer to an `ask` |
-| page | `attach` | tries the targets again; answered with `targets` |
-| page | `watch {on}` | live values for the Bench and Telemetry tabs, answered with `tlm` four times a second |
-| page | `command {id, text}` | a command sent by hand (`PSU.output on`); answered with `command-result {id, value or error}`; refused during a run |
-| bridge | `ready {version, running, targets}` | paired; `running` when a run is already going |
+| page | `watch {points, rate}` | live values for those points (`TARGET.point`); an empty list stops them |
+| page | `command {id, target, command, args}` | a command sent by hand, values in base units; answered with `result {id, ok, value or error}`; refused during a run |
+| page | `stop {id, target}` | a target's stop commands at once, even mid-run; answered with `result` |
+| page | `bye` | stop the bridge (refused during a run) |
+| bridge | `hello {app, version, contract, capabilities, running, hash, bench}` | paired; `running` when a run is already going; `can` among the capabilities when its CAN driver loads |
 | bridge | `log`, `step`, `test`, `current`, `run` | the runner's events: log lines, a step's result by its line index, a test's result, the step running, a run starting or ending |
-| bridge | `ask {id, msg, choices}` | an operator step |
-| bridge | `tlm {values, errors}` | live values by `TARGET.point`; a point the bridge asks only once a second isn't in every snapshot, so the page merges them |
-| bridge | `targets {targets}` | a target's state changed (a device appeared on USB, or left it) |
-| bridge | `ask-done {id}` | the question is gone (answered, or Abort): the page closes its dialog |
-| bridge | `error {msg}`, `unpaired` | |
+| bridge | `ask {id, msg, choices}`, `ask-done {id}` | an operator step, and that it's gone (answered, or Abort) |
+| bridge | `telemetry {t, values, errors}` | live values; a point the bridge asks only once a second isn't in every packet, so the page merges them |
+| bridge | `reach {targets}` | each target `ready`, `waiting` (not on USB yet), or `no` with a reason; sent again when one changes |
+| bridge | `error {msg, about}`, `unpaired`, `bye` | |
 
 **Live values.** While the page watches, a device that streams (the JSON + CRC kind) is read from what it already
 sent, at no cost; an instrument that must be asked (SCPI, a serial line) is asked once a second, and not at all
@@ -143,10 +151,12 @@ fresh line, then fails with "No telemetry". `wait until` keeps polling through t
 device drops off USB (a restart, a power cycle), the reader forgets everything it had and reopens the port as soon
 as the device is back. A command waits up to 3 s for it to come back.
 
-### CAN targets are not the bridge's
+### CAN targets: the page first, the bridge as the fallback
 
 A CAN target (`interface usb gsusb …`) is read and commanded by the page itself over WebUSB (Chris, 2026-12-09):
-see `docs/can-targets.md`. The bridge has no CAN driver; a run of only CAN tests stays in the page.
+see `docs/can-targets.md`; a run of only CAN tests stays in the page. Where the browser has no WebUSB and the bridge
+reports `can`, the target goes to the bridge (`plumb_bridge/can.py`, the same point and command language, `confirm`
+asked by its runner, `gsusb sim` a simulated adapter); the card keeps its stop button and Arm sending.
 
 ## Kept in step with the page
 
@@ -161,11 +171,16 @@ test page.**
 
 - `python -m pytest bridge/tests`: CRC, the SCPI and JSON drivers against the simulators (a restart and
   reconnect too), and the runner's rules (cleanup order, `call`, `$name`, `todo`, operator steps, Python steps,
-  Abort running cleanup, an unreachable target skipping). 9 tests. Run it with a
+  Abort running cleanup, an unreachable target skipping), the CAN driver against its simulated adapter, and the app
+  contract (the examples, and the round trip over every bench). 23 tests. Run it with a
   Python that has pytest; the bridge's own `.venv` doesn't.
 - `bridge/.venv/Scripts/python bridge/tests/server_check.py`: the WebSocket side as the page uses it, against the
-  simulators (origin and pairing refusals, a script's `log()` reaching the page, Abort during an operator question,
-  and a page that disconnects mid-run and comes back). 13 checks.
+  simulators, in contract packets (origin and pairing refusals, hello and reach, a packet the schema refuses, a
+  command and a bad argument, watch, stop, a CAN stop going out mid-test, a script's `log()` reaching the page, Abort
+  during an operator question, a page that disconnects mid-run and comes back, bye, and every packet valid). 23
+  checks.
+- `bridge/.venv/Scripts/python bridge/tests/app_check.py`: the reference app (`contract/reference_app.py`) against
+  the contract. 12 checks.
 - `tests/test.html`: the page's sync tests and the conformance check. CAN targets have their own page,
   `tests/canlink.html`.
 
@@ -179,5 +194,6 @@ Ctrl+C on Windows, and the real instruments' SCPI.
   `bridge.*` calls once a bench provides them; a call a bench doesn't provide fails, saying so.
 - Stored runs, and a run record carrying the conditions it ran under.
 
-The page itself never drives real hardware: it simulates, or it hands the run to the bridge. So a test that
-energizes a load always runs in the bridge, where closing a tab can't skip its cleanup.
+The page drives real hardware only for CAN targets over WebUSB, fenced (see `docs/can-targets.md`); otherwise it
+simulates, or hands the run to the bridge, so any other test that energizes a load runs in the bridge, where closing
+a tab can't skip its cleanup.

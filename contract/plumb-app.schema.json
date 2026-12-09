@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plumb-app.schema.json",
+  "title": "Plumb app contract, version 1",
+  "description": "A packet is valid when it matches the definition named by its type. The target is $defs.target. Unknown fields are allowed, so either side can add to a packet; unknown types are answered with error. Plumb's own checks (assets/contract.js, bridge/plumb_bridge/contract.py) read only: type, required, properties, additionalProperties (as a schema), items, enum, const, minimum, anyOf, and $ref within this file.",
+  "$defs": {
+    "id": { "type": ["integer", "string"] },
+    "ref": { "type": "string", "description": "TARGET.point" },
+    "range": { "type": "array", "items": { "type": ["number", "null"] }, "description": "[low, high]; null is open" },
+
+    "param": {
+      "type": "object", "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "enum": ["number", "choice", "any"] },
+        "min": { "type": ["number", "null"] }, "max": { "type": ["number", "null"] },
+        "unit": { "type": "string" },
+        "choices": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "targetCommand": {
+      "type": "object", "required": ["name", "params"],
+      "properties": {
+        "name": { "type": "string" },
+        "params": { "type": "array", "items": { "$ref": "#/$defs/param" } },
+        "wire": { "type": "string", "description": "the app's business: Plumb hands it over as written" },
+        "returns": { "type": ["string", "null"] },
+        "confirm": { "type": "boolean" }, "stop": { "type": "boolean" }
+      }
+    },
+    "point": {
+      "type": "object", "required": ["name", "unit"],
+      "properties": {
+        "name": { "type": "string" }, "unit": { "type": "string" },
+        "query": { "type": "string", "description": "the app's business" },
+        "yellow": { "$ref": "#/$defs/range" }, "red": { "$ref": "#/$defs/range" }
+      }
+    },
+    "interface": {
+      "type": "object", "required": ["kind", "args"],
+      "properties": {
+        "kind": { "type": "string", "description": "lan, serial, usb, app, …" },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "options": { "type": "object", "description": "key=value parts, as strings" }
+      }
+    },
+    "target": {
+      "type": "object", "required": ["contract", "name", "title", "commands", "telemetry"],
+      "properties": {
+        "contract": { "const": 1 },
+        "name": { "type": "string" }, "title": { "type": "string" },
+        "interface": { "anyOf": [{ "$ref": "#/$defs/interface" }, { "type": "null" }] },
+        "commands": { "type": "array", "items": { "$ref": "#/$defs/targetCommand" } },
+        "telemetry": { "type": "array", "items": { "$ref": "#/$defs/point" } }
+      }
+    },
+
+    "hello": {
+      "type": "object", "required": ["type", "app", "version", "contract", "capabilities"],
+      "properties": {
+        "type": { "const": "hello" }, "app": { "type": "string" }, "version": { "type": "string" },
+        "contract": { "const": 1 },
+        "capabilities": { "type": "array", "items": { "enum": ["runner", "can"] } }
+      }
+    },
+    "pair": { "type": "object", "required": ["type", "token"], "properties": { "type": { "const": "pair" }, "token": { "type": "string" } } },
+    "unpaired": { "type": "object", "required": ["type"], "properties": { "type": { "const": "unpaired" } } },
+    "targets": {
+      "type": "object", "required": ["type", "targets"],
+      "properties": { "type": { "const": "targets" }, "id": { "$ref": "#/$defs/id" }, "targets": { "type": "array", "items": { "$ref": "#/$defs/target" } } }
+    },
+    "reach": {
+      "type": "object", "required": ["type", "targets"],
+      "properties": {
+        "type": { "const": "reach" }, "id": { "$ref": "#/$defs/id" },
+        "targets": { "type": "object", "additionalProperties": { "$ref": "#/$defs/reachState" } }
+      }
+    },
+    "reachState": {
+      "type": "object", "required": ["state"],
+      "properties": { "state": { "enum": ["ready", "waiting", "no"] }, "reason": { "type": "string" } }
+    },
+    "describe": {
+      "type": "object", "required": ["type", "targets"],
+      "properties": { "type": { "const": "describe" }, "targets": { "type": "array", "items": { "$ref": "#/$defs/target" } } }
+    },
+    "command": {
+      "type": "object", "required": ["type", "id", "target", "command", "args"],
+      "properties": {
+        "type": { "const": "command" }, "id": { "$ref": "#/$defs/id" },
+        "target": { "type": "string" }, "command": { "type": "string" },
+        "args": { "type": "object", "description": "{param: value}; numbers in the param's unit (base units), choices as strings" }
+      }
+    },
+    "result": {
+      "type": "object", "required": ["type", "id", "ok"],
+      "properties": {
+        "type": { "const": "result" }, "id": { "$ref": "#/$defs/id" }, "ok": { "type": "boolean" },
+        "error": { "type": "string" }, "cause": { "type": "string" }
+      }
+    },
+    "watch": {
+      "type": "object", "required": ["type", "points"],
+      "properties": {
+        "type": { "const": "watch" }, "points": { "type": "array", "items": { "$ref": "#/$defs/ref" } },
+        "rate": { "type": "number", "minimum": 0, "description": "packets a second; the app may send fewer" }
+      }
+    },
+    "telemetry": {
+      "type": "object", "required": ["type", "values"],
+      "properties": {
+        "type": { "const": "telemetry" }, "t": { "type": "number", "description": "seconds, the app's clock" },
+        "values": { "type": "object" }, "errors": { "type": "object" }
+      }
+    },
+    "stop": {
+      "type": "object", "required": ["type", "id", "target"],
+      "properties": { "type": { "const": "stop" }, "id": { "$ref": "#/$defs/id" }, "target": { "type": "string" } }
+    },
+    "ask": {
+      "type": "object", "required": ["type", "id", "msg", "choices"],
+      "properties": { "type": { "const": "ask" }, "id": { "$ref": "#/$defs/id" }, "msg": { "type": "string" }, "choices": { "type": "array" } }
+    },
+    "answer": { "type": "object", "required": ["type", "id"], "properties": { "type": { "const": "answer" }, "id": { "$ref": "#/$defs/id" } } },
+    "ask-done": { "type": "object", "required": ["type", "id"], "properties": { "type": { "const": "ask-done" }, "id": { "$ref": "#/$defs/id" } } },
+    "log": {
+      "type": "object", "required": ["type", "kind", "text"],
+      "properties": { "type": { "const": "log" }, "kind": { "type": "string" }, "text": { "type": "string" } }
+    },
+    "error": {
+      "type": "object", "required": ["type", "msg"],
+      "properties": { "type": { "const": "error" }, "msg": { "type": "string" }, "about": { "$ref": "#/$defs/id" } }
+    },
+    "bye": { "type": "object", "required": ["type"], "properties": { "type": { "const": "bye" }, "reason": { "type": "string" } } },
+
+    "load": {
+      "type": "object", "required": ["type", "bench", "targets"],
+      "description": "runner capability: the bench to run, its script as text and its targets as JSON. pageServed names targets the page drives itself (CAN over WebUSB): the bridge keeps them in the bench, never opens them, and reports them no",
+      "properties": {
+        "type": { "const": "load" },
+        "bench": { "type": "object", "required": ["script"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "script": { "type": "string" } } },
+        "targets": { "type": "array", "items": { "$ref": "#/$defs/target" } },
+        "pageServed": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "loaded": {
+      "type": "object", "required": ["type", "hash"],
+      "properties": { "type": { "const": "loaded" }, "hash": { "type": "string" }, "name": { "type": "string" } }
+    },
+    "run": {
+      "type": "object", "required": ["type"],
+      "description": "runner capability. From Plumb: {ids, hash} starts a run. From the app: {state: started|ended, results}.",
+      "properties": { "type": { "const": "run" }, "ids": { "type": "array", "items": { "type": "string" } }, "hash": { "type": "string" }, "state": { "enum": ["started", "ended"] } }
+    },
+    "abort": { "type": "object", "required": ["type"], "properties": { "type": { "const": "abort" } } },
+    "step": { "type": "object", "required": ["type", "idx"], "properties": { "type": { "const": "step" }, "idx": { "type": "integer" } } },
+    "test": { "type": "object", "required": ["type", "id", "result"], "properties": { "type": { "const": "test" }, "id": { "type": "string" }, "result": { "type": "object" } } },
+    "current": { "type": "object", "required": ["type"], "properties": { "type": { "const": "current" }, "idx": { "type": ["integer", "null"] } } }
+  }
+}
