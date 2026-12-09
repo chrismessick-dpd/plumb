@@ -41,7 +41,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   it (`brCommand`); `attached(name)` is the bridge's reach while connected. A page another page displaced stops (close
   code 4000) instead of taking the bridge back. Chrome asks once to allow local network access for the hosted page.
 - **Telemetry and commands is Plot first** (Chris, 2026-12-08: "go with Plot first"; pushed `82cd2fe`; designed in
-  `lab/telemetry-layouts.html`, not committed). A drawer (Telemetry and Commands tabs, values only in the list, the
+  `lab/telemetry-layouts.html`, pushed `3f4b8a0`). A drawer (Telemetry and Commands tabs, values only in the list, the
   picked point's or command's details at its foot, folding to a rail, its edge dragged 260 to 620 px) beside the plot,
   with favorite tiles (★) over it. The plot: wheel zooms 3 s to 10 min, a drag looks back (`X.end`; double-click or
   ● Live returns; there is no Pause), Shift+wheel holds a lane's scale, a click on a lane's axis cycles Auto, Limits,
