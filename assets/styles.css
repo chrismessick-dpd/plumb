@@ -431,6 +431,13 @@ button.tb-skind:hover { background: var(--hair); text-decoration: underline; tex
 @media (max-width: 600px) { .tb-sheet .tb-ff { grid-template-columns: 1fr; } .tb-sheet-note { margin-left: 0; } }
 .tb-sheet p { font: inherit; margin: 0; }
 
-/* The bench bridge: a CAN target's stop, the one solid red button (labeled and marked, not color alone) */
-.tb-stop { margin-left: auto; margin-right: 8px; padding: 2px 10px; font-size: 12px; font-weight: 700; color: #fff; background: var(--issue, #c62828); border-color: transparent; }
-.tb-stop:hover { filter: brightness(1.1); }
+/* CAN targets read here over WebUSB (assets/canlink.js): Connect, arming, the stop button (the one solid red
+   button: labeled and marked with ■, not color alone), and the link's own state */
+.tb-can { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; }
+.tb-canstat { font-size: 12px; font-variant-numeric: tabular-nums; }
+.tb-stop { background: var(--issue); color: #fff; font-weight: 600; }
+.tb-stop:hover { filter: brightness(1.1); background: var(--issue); color: #fff; }
+.tb-arm { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; padding: 3px 8px; border-radius: 6px; }
+.tb-arm.on { background: var(--issue-soft); color: var(--issue); font-weight: 600; }
+.tb-canlast { font-size: 12px; margin: 0 0 6px; word-break: break-word; color: var(--text-2); }
+.tb-canlast.bad { color: var(--issue); }

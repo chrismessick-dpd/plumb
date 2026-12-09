@@ -140,7 +140,7 @@ class Bridge:
                     self.runner.close()
                 self.runner = Runner(defs, script, station=self.station, emit=self.emit, operator=self.operator)
                 self.bench, self.hash = b, h
-            await self.send({'type': 'loaded', 'hash': self.hash, 'name': b.get('name', ''), 'targets': await self.targets(), 'stops': self.stops()})
+            await self.send({'type': 'loaded', 'hash': self.hash, 'name': b.get('name', ''), 'targets': await self.targets()})
         elif t == 'attach':
             await self.send({'type': 'targets', 'targets': await self.targets()})
         elif t == 'run':
@@ -159,8 +159,6 @@ class Bridge:
         elif t == 'command':
             # On their own: a command may wait on the operator, whose answer comes in on this same connection.
             self.loop.create_task(self.command(m))
-        elif t == 'stop':
-            self.loop.create_task(self.stop(m))
         elif t == 'abort':
             if self.runner:
                 self.runner.abort()
@@ -185,39 +183,6 @@ class Bridge:
             await self.send({'type': 'command-result', 'id': rid, 'value': r})
         except Exception as e:
             await self.send({'type': 'command-result', 'id': rid, 'error': str(e)})
-
-    def stops(self):
-        """{target: [command]}: the commands that make a target safe (CAN `stop`, no parameters): the page's red buttons."""
-        out = {}
-        r = self.runner
-        if not r:
-            return out
-        from .can import compile_commands
-        for name, t in r.defs['targets'].items():
-            iface = t.get('iface') or {}
-            if iface.get('type') != 'usb' or (iface.get('parts') or [''])[0] != 'gsusb':
-                continue
-            for c in t['commands'].values():
-                try:
-                    if not c['params'] and all(x['stop'] for x in compile_commands(c['wire'])):
-                        out.setdefault(name, []).append(c['name'])
-                except Exception:
-                    pass
-        return out
-
-    async def stop(self, m):
-        """The page's stop button: sends a target's stop commands at once, even while a test runs, and never asks."""
-        name, rid = m.get('target'), m.get('id')
-        cmds = self.stops().get(name) or []
-        if not cmds:
-            return await self.send({'type': 'command-result', 'id': rid, 'error': '%s has no stop command' % name})
-        out, err = [], None
-        for c in cmds:
-            try:
-                out.append(str(await self.runner.send_command('%s.%s' % (name, c), None)))
-            except Exception as e:
-                err = '%s.%s: %s' % (name, c, e)
-        await self.send({'type': 'command-result', 'id': rid, 'error': err} if err else {'type': 'command-result', 'id': rid, 'value': ', '.join(out)})
 
     async def watch_loop(self):
         """Live values for the page, four times a second while it watches. A device that streams is read from what

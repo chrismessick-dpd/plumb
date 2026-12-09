@@ -29,7 +29,8 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   page on `ws://127.0.0.1:47615` (Origin allowlist plus a pairing code in `bridge/.pairing`). `plumb_bridge/lang.py`
   is a line-for-line port of the page's parser; `runner.py` of its runner; `ifaces.py` has SCPI over LAN, serial
   lines, and the JSON + CRC device; `sims.py` a SCPI supply and a JSON + CRC thermostat board; `server.py` the
-  WebSocket; `cli.py` `serve`, `run`, `check`, `sim`, `conformance`. Tests: `python -m pytest bridge/tests` (18).
+  WebSocket; `cli.py` `serve`, `run`, `check`, `sim`, `conformance`. Tests: `python -m pytest bridge/tests` (9),
+  `bridge/tests/server_check.py` (13).
   Everything is in `docs/bridge.md`. **A step-language change goes into both parsers**, then `python -m
   plumb_bridge conformance` (from `bridge/`) and the test page. The page's side (`BR`, `brConnect`, `brMsg` in
   `app.js`): the bench panel's Bridge row connects and pairs; while connected, Run goes to the bridge, and its
@@ -37,15 +38,18 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   Bench and Telemetry tabs read the bridge's live values (`liveRead`, the `watch` message) and send commands through
   it (`brCommand`); `attached(name)` is the bridge's reach while connected. A page another page displaced stops (close
   code 4000) instead of taking the bridge back. Chrome asks once to allow local network access for the hosted page.
-  **CAN targets** (2026-12-09, Chris: move the page-side prototype's CAN into the bridge, abandon its WebUSB interface):
-  `interface usb gsusb …` targets through a gs_usb adapter, opened by `bridge/plumb_bridge/can.py` with pyusb and the
-  bundled libusb (`libusb-package`; both pinned in `requirements.txt`). Points `"can ID age|count|byte N|pb F[.G] …"`,
-  commands `"can ID pb F=V … echo … then … confirm stop"`, all as the prototype defined them (`docs/bridge.md`, *CAN
-  targets*). `confirm` asks the operator in the runner (`send_command`, `confirm_text`); `stop` commands are the Bench
-  card's red ■ Stop (`brStop`, server `stop`, sent even mid-run). Hand commands and stops run as their own tasks in the
-  server, so an operator's answer is never stuck behind them. `gsusb sim` is a simulated adapter and node. The fork it
-  came from, a local fork beside this repo (branch `can/gsusb-target`, never pushed; its path is in the root `CLAUDE.md`), is the reference until this
-  runs on the bench; delete it then, with Chris's OK. Tests: bridge 18, server 17.
+- **CAN targets: WebUSB in the page** (Chris, 2026-12-09: "Yes, WebUSB in the page"; the bridge's CAN removed). An
+  `interface usb gsusb …` target is read and commanded by the page itself (`assets/gsusb.js`, `assets/canlink.js`,
+  `docs/can-targets.md`; tests `tests/canlink.html`, 28), ported from the local fork beside this repo (branch
+  `can/gsusb-target`, never pushed; delete it once Chris says so). A point names a frame and a field
+  (`"can 0x123 pb 3 enum OFF|ON"`, `pb 9.3[2]`, `when 9.2=1`, `×D`, `÷D`, `invalid N`); `when` points are registered at
+  Connect (`link.prime`) and hold their page between frames. Frames in the first 50 ms after the start are dropped
+  (`GsUsb.quietMs`, an adapter's held-over burst). Sending is the one place the page drives hardware, fenced: `send=on`
+  on the interface line, the card's Arm sending (off at every Disconnect), `confirm` asks every time, and a `stop`
+  command is a red card button that sends unarmed (and sits in the confirm dialog too). `attached`, `liveRead`,
+  `readRef`, and `sendCommand` route CAN targets to their link whether or not the bridge is connected; a run of only
+  CAN tests stays in the page (`run`). New bench › From a file… makes a bench from a bench file. Never a client's ids
+  or fields here: made-up ones only.
 - `docs/generator-suite.md`: the survey of a real pytest acceptance suite against Plumb, the plan, and Chris's
   decisions. The real mapping (client names) is private: `C:/Dovetail/scratch/plumb-generator/mapping.md`.
 
@@ -108,8 +112,7 @@ copy that changed since it last wrote).
 4. The step-language growth in `docs/generator-suite.md` section 3, and pytest import and export (section 1).
 5. The bench bridge's next pieces (`docs/bridge.md`, *Not yet*): USBTMC and sigrok, `bridge.*` calls for probes
    and drives, stored runs with their conditions, and the first real hardware.
-   The page never drives hardware itself (it simulates or hands the run to the bridge), so an energizing test
-   always runs in the bridge.
+   The page drives hardware only for CAN targets, fenced (see above); any other energizing test runs in the bridge.
 6. A hub link only when Chris says so.
 7. Sign out leaves `plumb.v1.*` benches in the browser. Adding `plumb.v1.` to `SUITE_NS` means changing EE's
    `app.js` and the hub's `sidefoot.js` together (keep them in step); for Chris to sequence.

@@ -1,6 +1,3 @@
 # The bench bridge's packages, pinned. run.py installs them into bridge/.venv, never system-wide.
 websockets==15.0.1
 pyserial==3.5
-# CAN through gs_usb (candleLight) adapters: pyusb, and libusb itself, bundled (nothing to install by hand)
-pyusb==1.3.1
-libusb-package==1.0.26.3

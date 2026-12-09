@@ -376,7 +376,4 @@ def make(target, station=None):
             port = addr or parts[0]
             baud = int(parts[1]) if len(parts) > 2 and parts[1].isdigit() else 115200
             return SerialLine(port, baud)
-    if kind == 'usb' and parts[:1] == ['gsusb']:
-        from .can import CanTarget
-        return CanTarget(target['name'], parts, telemetry=target.get('telemetry'))
     raise BridgeError('%s: this bridge has no driver for "interface %s" yet' % (target['name'], iface['text'].strip()))

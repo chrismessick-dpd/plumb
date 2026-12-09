@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Running…</title>
+<link rel="stylesheet" href="../assets/suite.css">
+<style>
+  body { padding: 32px; font-family: var(--sans); background: var(--bg); color: var(--text); }
+  ul { list-style: none; padding: 0; } li { padding: 4px 0; font-size: 14px; }
+  li.bad { color: var(--issue); } li pre { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; margin: 4px 0 0 18px; }
+</style>
+</head>
+<body>
+<h1 class="page-title">Plumb CAN targets</h1>
+<p id="sum" class="page-sub">Running…</p>
+<ul id="out"></ul>
+<script src="../assets/gsusb.js"></script>
+<script src="../assets/canlink.js"></script>
+<script src="fake-gsusb.js"></script>
+<script src="canlink-test.js"></script>
+</body>
+</html>

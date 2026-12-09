@@ -1,4 +1,5 @@
-/* Plumb lab. Everything is simulated; nothing here touches serial, USB, the network, or GitHub.
+/* Plumb. Runs are simulated or handed to the bench bridge; the exception is a CAN target (`interface usb gsusb`),
+   which this page reads and commands itself over WebUSB (assets/gsusb.js, assets/canlink.js).
    Sections: quantities, target definitions, the test script (parse, serialize, steps, lint), the simulated
    bench, the runner, and the page. */
 (function () {
@@ -135,6 +136,11 @@ target MAIN "Main PCBA (board under test)"
     if (iface.type === 'lan') return { label: 'LAN ' + p[0] + (p[1] ? ' · ' + p[1].toUpperCase() : ''), path: 'TCP · via the local bridge' };
     if (iface.type === 'usb' && p[0] === 'usbtmc') return { label: 'USB USBTMC ' + (p[1] || ''), path: 'WebUSB · direct (WinUSB driver)' };
     if (iface.type === 'usb' && p[0] === 'sigrok') return { label: 'USB sigrok ' + (p[1] || ''), path: 'sigrok · via the local bridge' };
+    if (iface.type === 'usb' && p[0] === 'gsusb') {
+      let c; try { c = PlumbCan.parseIface(iface); } catch (e) { return { label: 'CAN FD · gs_usb', path: e.message }; }
+      const br = (v) => (v >= 1e6 ? trimNum(v / 1e6) + ' M' : trimNum(v / 1e3) + ' k') + 'bit/s';
+      return { label: 'CAN FD ' + br(c.nominal) + ' / ' + br(c.data) + ' · ch ' + c.channel, path: 'WebUSB gs_usb · here in the page, ' + (c.send ? 'sends when armed' : 'listens only') };
+    }
     return { label: iface.text, path: '' };
   }
 
@@ -585,7 +591,7 @@ suite Main PCBA
   }
 
   async function sendCommand(text, ctx) {
-    if (brLive() && !ctx) { log('tx', 'Bench bridge ← ' + text); return brCommand(text); }
+    if (brLive() && !ctx && !isCan(String(text).split('.')[0].trim())) { log('tx', 'Bench bridge ← ' + text); return brCommand(text); }
     const s = parseStep(text);
     if (s.kind !== 'command') throw new Error('Not a command: ' + text);
     const t = S.defs.targets[s.target];
@@ -606,6 +612,7 @@ suite Main PCBA
       } else { vals[p.name] = a; wireVals[p.name] = a; }
     });
     const wire = c.wire.replace(/\{(\w+)\}/g, (m, k) => wireVals[k]);
+    if (isCan(s.target)) return canSend(s.target, s.cmd + (s.args.length ? ' ' + s.args.join(' ') : ''), wire);
     log('tx', s.target + ' → ' + (wire || s.cmd));
     await abortable(LATENCY[t.iface && t.iface.type] || 10);
     const r = sim.command(s.target, s.cmd, vals);
@@ -629,8 +636,9 @@ suite Main PCBA
     if (!t) throw new Error('No target ' + tn);
     const tl = t.telemetry[item];
     if (!tl) throw new Error(tn + ' has no telemetry ' + item);
-    await abortable(LATENCY[t.iface && t.iface.type] || 10);
-    const v = sim.read(tn, item);
+    let v;
+    if (isCan(tn)) v = canRead(tn, item);
+    else { await abortable(LATENCY[t.iface && t.iface.type] || 10); v = sim.read(tn, item); }
     if (!quiet) log('rx', tn + ' ← ' + tl.query + ' ' + (typeof v === 'number' ? fmtQty(v, tl.unit) : '"' + v + '"'));
     return { v, unit: tl.unit };
   }
@@ -793,7 +801,7 @@ suite Main PCBA
       renderRows(); return;
     }
     const need = [...needsOf(test, S.tree)];
-    const missing = need.filter((t) => !S.defs.targets[t] || !sim.attached[t]);
+    const missing = need.filter((t) => !S.defs.targets[t] || !attached(t));
     if (missing.length) {
       S.results[test.id] = { verdict: 'skip', note: 'Needs ' + missing.join(', ') + (missing.length > 1 ? ', which aren\'t' : ', which isn\'t') + ' attached', at: Date.now() };
       log('skip', test.id + ' skipped: ' + S.results[test.id].note);
@@ -832,7 +840,7 @@ suite Main PCBA
 
   async function run(tests) {
     if (S.running) return;
-    if (brLive()) return brRun(tests);
+    if (brLive() && !tests.every((t) => [...needsOf(t, S.tree)].every(isCan))) return brRun(tests);
     S.running = true; S.abort = false;
     $('#abort').disabled = false; $('#run-all').disabled = true; $('#script').readOnly = true;
     renderRows();
@@ -920,20 +928,12 @@ suite Main PCBA
   }
   // A point's value for the Bench and Telemetry tabs: the bridge's live one while connected, else the simulation's.
   function liveRead(tn, k) {
+    if (isCan(tn)) return canRead(tn, k);
     if (!brLive()) return sim.read(tn, k);
     const ref = tn + '.' + k;
     if (BR.tlmErr[ref]) throw new Error(BR.tlmErr[ref]);
     if (!(ref in BR.tlm)) throw new Error('no reading yet');
     return BR.tlm[ref];
-  }
-  // A target's stop: the bridge sends its stop commands at once, even while a test runs, and never asks.
-  function brStop(target) {
-    return new Promise((resolve, reject) => {
-      const id = BR.nextCmd = (BR.nextCmd || 0) + 1;
-      BR.cmdWait[id] = { resolve, reject };
-      brSend({ type: 'stop', id, target });
-      setTimeout(() => { if (BR.cmdWait[id]) { delete BR.cmdWait[id]; reject(new Error('The bridge didn’t answer')); } }, 15000);
-    });
   }
   function brCommand(text) {
     return new Promise((resolve, reject) => {
@@ -957,7 +957,7 @@ suite Main PCBA
         if (m.running) brRunStarted(); else brLoad();
         break;
       case 'loaded': case 'targets':
-        BR.targets = m.targets || {}; if (m.hash) BR.hash = m.hash; if (m.stops) BR.stops = m.stops; renderAttach(); brRedraw();
+        BR.targets = m.targets || {}; if (m.hash) BR.hash = m.hash; renderAttach(); brRedraw();
         if (BR.loadWait) { const r = BR.loadWait; BR.loadWait = null; r(m); }
         break;
       case 'log': log(m.kind, m.text); break;
@@ -1066,7 +1066,7 @@ suite Main PCBA
       '<div class="tb-test-row' + (S.pick === t.idx ? ' picked' : '') + '" data-act="toggle" data-id="' + esc(t.id) + '" data-pick="' + t.idx + '">' +
       '<span class="tb-chev">' + (open ? '▾' : '▸') + '</span>' + badge(r && r.verdict) +
       '<span class="tb-id">' + esc(t.id) + '</span><span class="tb-ttl">' + esc(t.title) + (nIssues ? ' <span class="tb-lintmark" title="' + nIssues + ' line' + (nIssues > 1 ? 's' : '') + ' to fix">✕ ' + nIssues + '</span>' : '') + '</span>' +
-      '<span class="tb-needs">' + need.map((x) => '<span class="tb-chip' + (sim.attached[x] && S.defs.targets[x] ? '' : ' off') + '" title="' + (sim.attached[x] ? 'Uses ' : 'Needs, not attached: ') + x + '">' + esc(x) + '</span>').join('') + '</span>' +
+      '<span class="tb-needs">' + need.map((x) => '<span class="tb-chip' + (attached(x) && S.defs.targets[x] ? '' : ' off') + '" title="' + (attached(x) ? 'Uses ' : 'Needs, not attached: ') + x + '">' + esc(x) + '</span>').join('') + '</span>' +
       '<span class="tb-reqs">' + t.reqs.map((q) => '<span class="tb-req">' + esc(q) + '</span>').join('') + '</span>' +
       '<span class="tb-mcol">' + (r && r.note ? '<span class="tb-note-s">' + esc(r.note) + '</span>' : meas) + '</span>' +
       '<span class="tb-time">' + (r && r.ms ? fmtQty(r.ms / 1000, 's') : '') + '</span>' +
@@ -1585,21 +1585,89 @@ suite Main PCBA
 
   // Whether a target can be used now: what the bridge reaches while connected (a device it's still waiting for counts,
   // since a test may power it up), else the simulated switch.
-  function attached(name) { return brLive() ? !!(BR.targets[name] && BR.targets[name].ok) : !!sim.attached[name]; }
+  function attached(name) {
+    if (isCan(name)) return PlumbCan.link(name).live;
+    return brLive() ? !!(BR.targets[name] && BR.targets[name].ok) : !!sim.attached[name];
+  }
+  /* CAN targets: read and commanded in this page over WebUSB (assets/canlink.js), whether or not the bridge is
+     connected (Chris, 2026-12-09: CAN runs in the page, with no Python). */
+  function isCan(name) { const t = S.defs && S.defs.targets[name]; return !!(t && PlumbCan.isCanIface(t.iface)); }
+  function canRead(tn, k) {
+    const t = S.defs.targets[tn], tl = t && t.telemetry[k];
+    if (!tl) throw new Error(tn + ' has no telemetry ' + k);
+    return PlumbCan.link(tn).read(PlumbCan.query(tl.query));
+  }
+  const CAN_STATE = { off: 'Not connected', connecting: 'Connecting…', live: 'Connected', lost: 'Left USB' };
+  function canStat(name) {
+    const l = PlumbCan.link(name);
+    if (!l.live) return l.err ? '✕ ' + l.err : (l.state === 'off' ? 'Connect picks the adapter (Chrome asks once)' : '');
+    const st = l.stats(), tm = l.timing;
+    const tq = (b) => 1 + b.prop_seg + b.phase_seg1 + b.phase_seg2;
+    return st.rate.toFixed(0) + ' frames/s · ' + st.ids + ' ids' + (st.overflows ? ' · ▲ ' + st.overflows + ' overflows' : '') + (st.bus ? ' · ✕ ' + st.bus : '') +
+      (tm ? ' · ' + trimNum(tm.fclk / 1e6) + ' MHz clock, ' + tq(tm.nominal) + ' / ' + tq(tm.data) + ' tq' : '');
+  }
+  // A command marked stop: shown as its own button on the card, never disabled (a click that can't send says why).
+  function canStops(t) {
+    return Object.values(t.commands).filter((c) => { try { return PlumbCan.compileCommands(c.wire).every((x) => x.stop) && !c.params.length; } catch (e) { return false; } });
+  }
+  function canSendsOn(t) { try { return PlumbCan.parseIface(t.iface).send; } catch (e) { return false; } }
+  function canRow(t) {
+    const l = PlumbCan.link(t.name), off = l.state === 'off' || l.state === 'lost';
+    const sends = canSendsOn(t);
+    return '<div class="tb-canbox"><div class="tb-can"><button class="btn ' + (off ? 'btn-primary' : 'btn-plain') + '" data-act="can-conn"' + (l.state === 'connecting' ? ' disabled' : '') + '>' + (off ? 'Connect' : 'Disconnect') + '</button>' +
+      (sends ? canStops(t).map((c) => '<button class="btn tb-stop" data-act="can-stop" data-cmd="' + esc(c.name) + '" title="Sends ' + esc(c.name) + ' at once: no arming, no question">■ ' + esc(c.name) + '</button>').join('') +
+        '<label class="tb-arm' + (l.armed ? ' on' : '') + '" title="Commands other than the stop button send only while this is on. It turns off at Disconnect."><input type="checkbox" data-act="can-arm"' + (l.armed ? ' checked' : '') + (l.live ? '' : ' disabled') + '> Arm sending</label>' : '') +
+      '<span class="tb-canstat tb-dim">' + esc(canStat(t.name)) + '</span></div>' +
+      (sends && l.lastSend ? '<div class="tb-canlast ' + (l.lastSend.ok ? 'ok' : 'bad') + '">Last sent ' + esc(l.lastSend.text) + ' → ' + esc(l.lastSend.result) + '</div>' : '') + '</div>';
+  }
+  // Redraw only a card's CAN row, so a send or arming keeps the command picked and its result.
+  function canBox(name) {
+    const el = document.querySelector('.tb-target[data-target="' + name + '"] .tb-canbox');
+    if (el) el.outerHTML = canRow(S.defs.targets[name]); else renderTargets();
+  }
+  async function canSend(target, cmd, wire) {
+    const l = PlumbCan.link(target);
+    log('tx', target + ' → ' + cmd + ' (' + wire.split(/\s+then\s+/).map((w) => w.replace(/\s+echo\s.*$/, '')).join(' then ') + ')');
+    try {
+      const r = await l.send(wire, target + '.' + cmd);
+      log('rx', target + ' ← ' + r + (l.lastSend ? ' · ' + l.lastSend.text : ''));
+      return r;
+    } catch (e) { log('error', target + ' ' + cmd + ': ' + e.message); throw e; }
+  }
+  // The dialog covers the card, so it carries the target's stop button too: stopping must never wait on a question.
+  PlumbCan.onConfirm(async ({ target, label, frame }) => {
+    const stop = canStops(S.defs.targets[target])[0];
+    const v = await operator('Send ' + label + '?  It is marked confirm, so it asks every time. Frame ' + frame + '.',
+      [['Send', true], ['Cancel', false]].concat(stop ? [['■ ' + stop.name, 'stop']] : []));
+    if (v === 'stop') canSend(target, stop.name, stop.wire).catch(() => {});
+    return v === true;
+  });
+  async function canToggle(name) {
+    const t = S.defs.targets[name], l = PlumbCan.link(name);
+    if (l.state === 'live' || l.state === 'connecting') { await l.disconnect(); log('info', name + ': disconnected from the CAN adapter'); return; }
+    let cfg; try { cfg = PlumbCan.parseIface(t.iface); } catch (e) { toast(e.message); return; }
+    l.prime(Object.values(t.telemetry).map((x) => x.query));
+    await l.connect(cfg);
+    if (l.live) log('info', name + ': connected to the CAN adapter' + (l.canSend ? ' (sending not armed)' : ' (listening only)'));
+    else if (l.err) log('error', name + ': ' + l.err);
+  }
   function renderTargets() {
     const T = S.defs.targets;
+    const canLint = PlumbCan.lintDefs(T);
     const order = defBlocks(S.defsText).blocks.map((b) => b.name);
     $('#targets').innerHTML = Object.values(T).map((t) => {
       const ip = ifacePath(t.iface);
       const att = attached(t.name);
       const bt = BR.targets[t.name] || {};
+      const can = isCan(t.name);
       const cmds = Object.values(t.commands);
       const k = order.indexOf(t.name);
       return '<div class="tb-card tb-target' + (att ? '' : ' off') + (k === INSP.k ? ' sel' : '') + '" data-target="' + t.name + '" data-k="' + k + '" title="Click for its properties">' +
         '<div class="tb-t-head"><div><div class="tb-t-name">' + esc(t.name) + '</div><div class="tb-t-title">' + esc(t.title) + '</div></div>' +
-        (brLive() && (BR.stops || {})[t.name] ? '<button class="btn tb-stop" data-act="stop" data-target="' + esc(t.name) + '" title="Sends ' + esc(BR.stops[t.name].join(', ')) + ' now, even during a test, without asking">■ Stop</button>' : '') +
-        '<span class="tb-t-state"' + (brLive() && bt.reason ? ' title="' + esc(bt.reason) + '"' : '') + '>' + (brLive() && bt.waiting ? '<i></i>Waiting for it' : att ? '<i class="ok"></i>' + (brLive() ? 'Reached' : 'Attached') : '<i></i>' + (brLive() ? 'Not reachable' : 'Not attached')) + '</span></div>' +
-        '<div class="tb-t-iface"><span class="tb-chip">' + esc(ip.label) + '</span><span class="tb-dim">' + esc(ip.path) + (brLive() ? ' · through the bench bridge' : ' · simulated here') + '</span></div>' +
+        (can ? '<span class="tb-t-state"><i' + (att ? ' class="ok"' : '') + '></i>' + CAN_STATE[PlumbCan.link(t.name).state] + '</span></div>'
+          : '<span class="tb-t-state"' + (brLive() && bt.reason ? ' title="' + esc(bt.reason) + '"' : '') + '>' + (brLive() && bt.waiting ? '<i></i>Waiting for it' : att ? '<i class="ok"></i>' + (brLive() ? 'Reached' : 'Attached') : '<i></i>' + (brLive() ? 'Not reachable' : 'Not attached')) + '</span></div>') +
+        '<div class="tb-t-iface"><span class="tb-chip">' + esc(ip.label) + '</span><span class="tb-dim">' + esc(ip.path) + (can ? '' : brLive() ? ' · through the bench bridge' : ' · simulated here') + '</span></div>' +
+        (can ? canRow(t) + canLint.filter((x) => x.target === t.name).map((x) => '<div class="tb-lintmark">✕ ' + esc(x.msg) + '</div>').join('') : '') +
         (t.order.length ? '<table class="tb-tlm"><tbody>' + t.order.map((k) => {
           const tl = t.telemetry[k];
           return '<tr data-tlm="' + k + '"><td class="tb-tk">' + esc(k) + '</td><td class="tb-tv">–</td><td class="tb-tl">' + limText(tl) + '</td><td class="tb-spark"><svg viewBox="0 0 80 20" preserveAspectRatio="none"><polyline points=""/></svg></td></tr>';
@@ -1608,7 +1676,7 @@ suite Main PCBA
         '</div>';
     }).join('') + '<button class="tb-card tb-target-add" data-act="add-target"><span>+</span>Add a target<small>A supply, an instrument, or a board, defined in a few lines of text</small></button>';
     document.querySelectorAll('.tb-target').forEach((el) => drawParams(el));
-    const bad = S.defs.errors.length;
+    const bad = S.defs.errors.length + canLint.length;
     $('#bench-note').innerHTML = 'Each card is a target: its interface, live telemetry, and a command sender. Click a card to open its properties, where its definition is plain text you can edit.' +
       (bad ? ' <span class="tb-lintmark">✕ ' + bad + ' line' + (bad > 1 ? 's' : '') + ' in the definitions to fix</span>' : '');
   }
@@ -1748,6 +1816,7 @@ suite Main PCBA
     if (document.querySelector('[data-pane="bench"]').hidden) return;
     document.querySelectorAll('.tb-target').forEach((el) => {
       const t = T[el.dataset.target]; if (!t) return;
+      const cs = el.querySelector('.tb-canstat'); if (cs) cs.textContent = canStat(t.name);
       el.querySelectorAll('tr[data-tlm]').forEach((tr) => {
         const k = tr.dataset.tlm, tl = t.telemetry[k];
         let v, err = null; try { v = liveRead(t.name, k); } catch (e) { err = e.message; }
@@ -2366,7 +2435,7 @@ suite Main PCBA
       '<label class="tb-ff"><span class="tb-ffl">Signoff EE board</span><select class="tb-select" id="bs-board">' + opts + '</select></label>' +
       (boards.length ? '' : '<p class="tb-dim tb-sheet-note">No Signoff EE boards in this browser yet. Open Signoff EE once' + (DEMO ? ' in its demo' : ', signed in,') + ' to list them here.</p>') +
       '<label class="tb-ff"><span class="tb-ffl">Client project</span><input class="tb-pin" id="bs-project" list="bs-projects" value="' + esc(p ? p.meta.project : '') + '" placeholder="From the board, or type one"><datalist id="bs-projects">' + projects.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist></label>' +
-      '<div class="tb-modal-btns">' + (p ? '<button class="btn btn-danger" data-sheet="delete">Delete bench</button><span class="tb-grow"></span>' : '') +
+      '<div class="tb-modal-btns">' + (p ? '<button class="btn btn-danger" data-sheet="delete">Delete bench</button><span class="tb-grow"></span>' : '<button class="btn" data-sheet="file" title="A bench file in the shape plumb_data keeps: { meta: { name, project }, bench: { defs, script } }">From a file…</button><span class="tb-grow"></span>') +
       '<button class="btn" data-sheet="cancel">Cancel</button><button class="btn btn-primary" data-sheet="save">' + (p ? 'Save' : 'Make bench') + '</button></div>');
     const card = $('#sheet-card');
     card.querySelector('#bs-board').addEventListener('change', (e) => {
@@ -2379,6 +2448,7 @@ suite Main PCBA
     card.onclick = (e) => {
       const a = e.target.closest('[data-sheet]'); if (!a) return;
       if (a.dataset.sheet === 'cancel') return closeSheet();
+      if (a.dataset.sheet === 'file') return benchFromFile();
       if (a.dataset.sheet === 'delete') {
         if (S.running) { toast('A test is running: Abort it first, then delete the bench'); return; }
         const name = p.meta.name;
@@ -2397,6 +2467,22 @@ suite Main PCBA
       else { const n = ST.create({ name, project, board, defs: NEW_DEFS, script: newScript(name) }); closeSheet(); openProject(n.id); renderSyncPill(); return; }
       closeSheet(); renderHead(); renderSide(); renderSyncPill();
     };
+  }
+  // A new bench from a bench file on this computer (the shape plumb_data keeps). It stays in this browser until Sync.
+  function benchFromFile() {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return;
+      let doc;
+      try { doc = JSON.parse(await f.text()); } catch (e) { toast('Not a bench file: ' + e.message); return; }
+      const b = doc && doc.bench, m = (doc && doc.meta) || {};
+      if (!b || typeof b.defs !== 'string' || typeof b.script !== 'string') { toast('Not a bench file: it needs bench.defs and bench.script'); return; }
+      const n = ST.create({ name: m.name || f.name.replace(/\.json$/i, ''), project: m.project || '', board: m.board || null, defs: b.defs, script: b.script });
+      closeSheet(); openProject(n.id); renderSyncPill();
+      toast('Made ' + (m.name || 'the bench') + ' from ' + f.name + '; it stays in this browser until you Sync');
+    };
+    inp.click();
   }
   const NEW_DEFS = '# Bench targets: one block per instrument or board. Limits are in base units (V, A, Hz, °C).\n\ntarget PSU "Bench power supply"\n  interface lan 192.168.1.40:5025 scpi\n  command output state=on|off "OUTP {state}"\n  command set_voltage v=0..30V "VOLT {v}"\n  telemetry voltage V "MEAS:VOLT?"\n  telemetry current A "MEAS:CURR?"\n';
   function newScript(name) { return '# ' + name + '\n# One step per line; indent to nest. The rows and this text are the same thing.\n\nsuite ' + name + '\n  test T-01 First test\n    PSU.set_voltage 5 V\n    PSU.output on\n    check PSU.current < 100 mA\n    cleanup\n      PSU.output off\n'; }
@@ -2505,9 +2591,14 @@ suite Main PCBA
     document.querySelectorAll('#ctl-view button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     $('#tests-wrap').dataset.view = v;
   }
+  function canChip(k) {
+    const live = PlumbCan.link(k).live;
+    return '<span class="tb-chip' + (live ? '' : ' off') + '" title="Read here over USB: Connect on its card">' + (live ? '✓ ' : '') + esc(k) + ' · USB</span>';
+  }
   function renderAttach() {
     if (brLive()) {
       $('#ctl-attach').innerHTML = Object.keys((S.defs && S.defs.targets) || {}).map((k) => {
+        if (isCan(k)) return canChip(k);
         const t = BR.targets[k];
         const live = t && t.ok && !t.waiting;
         const why = t && t.reason ? (t.reason.indexOf(k + ':') === 0 ? t.reason : k + ': ' + t.reason) : '';
@@ -2517,7 +2608,7 @@ suite Main PCBA
       return;
     }
     // Only the open bench's targets; sim.attached keeps the rest, so switching back finds them as they were.
-    $('#ctl-attach').innerHTML = Object.keys((S.defs && S.defs.targets) || {}).map((k) => '<button class="tb-chip tb-chip-btn' + (sim.attached[k] ? '' : ' off') + '" data-t="' + k + '" title="Simulated: attach or detach ' + k + '">' + (sim.attached[k] ? '✓ ' : '') + k + '</button>').join('');
+    $('#ctl-attach').innerHTML = Object.keys((S.defs && S.defs.targets) || {}).map((k) => isCan(k) ? canChip(k) : '<button class="tb-chip tb-chip-btn' + (sim.attached[k] ? '' : ' off') + '" data-t="' + k + '" title="Simulated: attach or detach ' + k + '">' + (sim.attached[k] ? '✓ ' : '') + k + '</button>').join('');
   }
 
   function bind() {
@@ -2652,7 +2743,7 @@ suite Main PCBA
     targets.addEventListener('click', (e) => {
       if (e.target.closest('[data-act="add-target"]')) { addTarget(); return; }
       const card = e.target.closest('.tb-target');
-      if (card && !e.target.closest('.tb-tk, select, input, button, .tb-send')) { openTarget(+card.dataset.k); return; }
+      if (card && !e.target.closest('.tb-tk, select, input, button, label, .tb-send')) { openTarget(+card.dataset.k); return; }
     });
     targets.addEventListener('click', (e) => {
       const k = e.target.closest('.tb-tk'); if (!k) return;
@@ -2661,16 +2752,23 @@ suite Main PCBA
       X.tlmSel = key; X.plotOpen = true; savePlot();
       $('#tabs [data-tab="explore"]').click();
     });
+    targets.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act="can-conn"]'); if (!b) return;
+      canToggle(b.closest('.tb-target').dataset.target);
+    });
     targets.addEventListener('click', async (e) => {
-      const sb = e.target.closest('[data-act="stop"]');
-      if (sb) {
-        e.stopPropagation();
-        const t = sb.dataset.target;
-        log('tx', t + ': Stop');
-        try { const r = await brStop(t); toast(t + ' stopped' + (r ? ': ' + r : '')); log('rx', t + ' stopped: ' + r); }
-        catch (err) { toast(t + ': Stop failed: ' + err.message); log('error', t + ': Stop failed: ' + err.message); }
-        return;
-      }
+      const b = e.target.closest('[data-act="can-stop"]'); if (!b) return;
+      const t = b.closest('.tb-target').dataset.target, c = S.defs.targets[t].commands[b.dataset.cmd];
+      try { await canSend(t, c.name, c.wire); toast(t + ' ' + c.name + ': ' + PlumbCan.link(t).lastSend.result); }
+      catch (err) { toast(t + ' ' + c.name + ' ✕ ' + err.message); }
+    });
+    targets.addEventListener('change', (e) => {
+      const b = e.target.closest('[data-act="can-arm"]'); if (!b) return;
+      const t = b.closest('.tb-target').dataset.target;
+      try { PlumbCan.link(t).arm(b.checked); log('info', t + ': sending ' + (b.checked ? 'armed' : 'disarmed')); }
+      catch (err) { b.checked = false; toast(err.message); }
+    });
+    targets.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-act="send"]'); if (!b) return;
       const el = b.closest('.tb-target'); const t = el.dataset.target;
       const c = el.querySelector('[data-act="pick-cmd"]').value;
@@ -2685,6 +2783,8 @@ suite Main PCBA
       tickBench();
     });
   }
+
+  PlumbCan.onChange((l, why) => { try { if (why) { canBox(l.name); return; } renderTargets(); renderAttach(); renderExList(); renderRows(); } catch (e) { /* before the page is up */ } });
 
   function loadDefs() {
     S.defs = parseDefs(S.defsText);
