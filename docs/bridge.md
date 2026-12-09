@@ -21,7 +21,9 @@ pinned packages into that environment, nowhere else: `websockets` for the page's
 and USB serial ports (`bridge/requirements.txt`). Later runs start at once. It needs Python 3.10 or newer.
 
 It prints a **pairing code**. In Plumb, the bench panel's Bridge row has Connect, then Pair with that code; the
-page remembers it. The code is kept in `bridge/.pairing` (git-ignored), so it stays the same between starts until
+page remembers it. The first time, Chrome asks whether the site may access devices on your local network (an https page
+reaching this PC): choose Allow. Until then the Bridge row waits in Connecting… (the page says so after a few
+seconds). Tried 2026-11-24: the hosted page paired with a bridge on this PC once allowed. The code is kept in `bridge/.pairing` (git-ignored), so it stays the same between starts until
 that file is deleted. Ctrl+C stops the bridge; a run that's going is meant to abort first and run its cleanup
 (not yet tried on Windows, where Python delivers Ctrl+C differently: check it at the first hardware session).
 
@@ -51,10 +53,22 @@ There is one WebSocket, `ws://127.0.0.1:47615`, with JSON messages both ways.
 | page | `abort` | stops at the next step; cleanup still runs |
 | page | `answer {id, value}` | the operator's answer to an `ask` |
 | page | `attach` | tries the targets again; answered with `targets` |
+| page | `watch {on}` | live values for the Bench and Telemetry tabs, answered with `tlm` four times a second |
+| page | `command {id, text}` | a command sent by hand (`PSU.output on`); answered with `command-result {id, value or error}`; refused during a run |
 | bridge | `ready {version, running, targets}` | paired; `running` when a run is already going |
 | bridge | `log`, `step`, `test`, `current`, `run` | the runner's events: log lines, a step's result by its line index, a test's result, the step running, a run starting or ending |
 | bridge | `ask {id, msg, choices}` | an operator step |
+| bridge | `tlm {values, errors}` | live values by `TARGET.point`; a point the bridge asks only once a second isn't in every snapshot, so the page merges them |
+| bridge | `targets {targets}` | a target's state changed (a device appeared on USB, or left it) |
+| bridge | `ask-done {id}` | the question is gone (answered, or Abort): the page closes its dialog |
 | bridge | `error {msg}`, `unpaired` | |
+
+**Live values.** While the page watches, a device that streams (the JSON + CRC kind) is read from what it already
+sent, at no cost; an instrument that must be asked (SCPI, a serial line) is asked once a second, and not at all
+while a test runs, so the page never gets between a test and its instrument.
+
+**Two pages.** One page uses the bridge at a time. A second page that connects takes it over, and the first stops
+and says so rather than taking it back.
 
 A step's result carries its line index in the script, as the page's rows do, so the page draws the bridge's
 results on the same rows. **A page that closes doesn't stop a run.** Only Abort or Ctrl+C stops it, and cleanup
@@ -149,14 +163,12 @@ test page.**
   and a page that disconnects mid-run and comes back). 13 checks.
 - `tests/test.html`: the page's sync tests and the conformance check.
 
-Everything so far has run against simulators only. The first hardware session should check: the hosted page
-connecting to the bridge (Chrome may ask to allow access to devices on the local network), a real COM port
-appearing and disappearing with the supply, Ctrl+C on Windows, and the real instruments' SCPI.
+Everything so far has run against simulators only (the hosted page has paired with a real bridge, with no targets
+behind it). The first hardware session should check: a real COM port appearing and disappearing with the supply,
+Ctrl+C on Windows, and the real instruments' SCPI.
 
 ## Not yet
 
-- The **Bench** and **Telemetry and commands** tabs still read the page's simulation. They should read the bridge
-  (live points, and a command sender) while it's connected.
 - USB instruments (USBTMC), sigrok logic analyzers, and debug probes. `script on bridge` steps can use them through
   `bridge.*` calls once a bench provides them; a call a bench doesn't provide fails, saying so.
 - Stored runs, and a run record carrying the conditions it ran under.

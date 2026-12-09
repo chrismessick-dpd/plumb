@@ -24,6 +24,8 @@ import secrets
 import signal
 import threading
 
+from websockets.exceptions import ConnectionClosed
+
 from . import __version__
 from .runner import Abort, Runner
 
@@ -73,6 +75,8 @@ class Bridge:
         self.events = []             # the current run's events, replayed to a page that reconnects
         self.asks, self.next_ask = {}, 1
         self.loop, self.loop_thread = None, None
+        self.watching, self.watch_task = False, None
+        self.last_targets = {}
 
     # ------------------------------------------------------------ to the page
     async def send(self, msg):
@@ -119,6 +123,7 @@ class Bridge:
             waiting = bool(i is not None and getattr(i, 'connected', True) is False)
             out[n] = {'ok': n not in missing, 'waiting': waiting,
                       'reason': missing.get(n, '') or ('Waiting for the device: not connected yet (a test powers it up)' if waiting else '')}
+        self.last_targets = out
         return out
 
     async def handle(self, m):
@@ -147,6 +152,12 @@ class Bridge:
                 return await self.send({'type': 'error', 'msg': 'A run is already going'})
             self.events = []
             self.run_task = asyncio.get_running_loop().create_task(self.runner.run(m.get('ids') or None))
+        elif t == 'watch':
+            self.watching = bool(m.get('on', True))
+            if self.watching and (self.watch_task is None or self.watch_task.done()):
+                self.watch_task = self.loop.create_task(self.watch_loop())
+        elif t == 'command':
+            await self.command(m)
         elif t == 'abort':
             if self.runner:
                 self.runner.abort()
@@ -158,6 +169,59 @@ class Bridge:
             a = self.asks.get(m.get('id'))
             if a and not a[0].done():
                 a[0].set_result(m.get('value'))
+
+    async def command(self, m):
+        """A command sent by hand from the page's Bench or Telemetry tab (not during a run)."""
+        rid = m.get('id')
+        if not self.runner:
+            return await self.send({'type': 'command-result', 'id': rid, 'error': 'Load a bench first'})
+        if self.run_task and not self.run_task.done():
+            return await self.send({'type': 'command-result', 'id': rid, 'error': 'A run is going; commands wait until it ends'})
+        try:
+            r = await self.runner.send_command(str(m.get('text', '')), None)
+            await self.send({'type': 'command-result', 'id': rid, 'value': r})
+        except Exception as e:
+            await self.send({'type': 'command-result', 'id': rid, 'error': str(e)})
+
+    async def watch_loop(self):
+        """Live values for the page, four times a second while it watches. A device that streams is read from what
+        it already sent, at no cost; an instrument that must be asked (SCPI, a serial line) is asked once a second,
+        and not at all while a test runs, so the page never gets between a test and its instrument."""
+        tick = 0
+        while self.watching and self.client:
+            r = self.runner
+            if r:
+                running = bool(self.run_task and not self.run_task.done())
+                values, errors = {}, {}
+                for name, t in r.defs['targets'].items():
+                    i = r.ifaces.get(name)
+                    for k, p in t['telemetry'].items():
+                        ref = name + '.' + k
+                        if i is None:
+                            errors[ref] = 'not reachable'
+                            continue
+                        try:
+                            if hasattr(i, 'peek'):
+                                v = i.peek(p)
+                            elif running or tick % 4:
+                                continue
+                            else:
+                                v = await asyncio.to_thread(i.read, p)
+                            values[ref] = int(v) if isinstance(v, bool) else v
+                        except Exception as e:
+                            errors[ref] = str(e)
+                await self.send({'type': 'tlm', 'values': values, 'errors': errors})
+                status = {n: dict(self.last_targets.get(n, {'ok': False, 'reason': 'not reachable'}),
+                                  waiting=getattr(r.ifaces[n], 'connected', True) is False,
+                                  reason=('Waiting for the device: not connected yet (a test powers it up)'
+                                          if getattr(r.ifaces[n], 'connected', True) is False else ''), ok=True)
+                          if n in r.ifaces else self.last_targets.get(n, {'ok': False, 'waiting': False, 'reason': 'not reachable'})
+                          for n in r.defs['targets']}
+                if status != self.last_targets:
+                    self.last_targets = status
+                    await self.send({'type': 'targets', 'targets': status})
+            tick += 1
+            await asyncio.sleep(0.25)
 
     async def connection(self, ws):
         origin = ws.request.headers.get('Origin')
@@ -189,9 +253,12 @@ class Bridge:
                     await self.handle(json.loads(raw))
                 except Exception as e:
                     await self.send({'type': 'error', 'msg': str(e)})
+        except ConnectionClosed:
+            pass                            # the page closed, or another page took over: nothing to report
         finally:
             if self.client is ws:
                 self.client = None
+                self.watching = False
 
 
 async def serve(port=PORT):

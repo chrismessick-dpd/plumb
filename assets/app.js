@@ -585,6 +585,7 @@ suite Main PCBA
   }
 
   async function sendCommand(text, ctx) {
+    if (brLive() && !ctx) { log('tx', 'Bench bridge ← ' + text); return brCommand(text); }
     const s = parseStep(text);
     if (s.kind !== 'command') throw new Error('Not a command: ' + text);
     const t = S.defs.targets[s.target];
@@ -849,7 +850,7 @@ suite Main PCBA
   // The page sends the open bench and asks for a run; the bridge runs it and sends back what the rows show. A run
   // goes on if this page closes, and a page that comes back gets its events so far and any question still waiting.
   const BRIDGE_URL = 'ws://127.0.0.1:47615', BRIDGE_TOKEN = 'plumb.v1.bridge.token';
-  const BR = { ws: null, state: 'off', want: false, targets: {}, hash: null, loadWait: null, running: false, retry: 0 };
+  const BR = { ws: null, state: 'off', want: false, targets: {}, hash: null, loadWait: null, running: false, retry: 0, tlm: {}, tlmErr: {}, cmdWait: {} };
   function brToken() { try { return localStorage.getItem(BRIDGE_TOKEN) || ''; } catch (e) { return ''; } }
   function brSend(m) { if (BR.ws && BR.ws.readyState === 1) BR.ws.send(JSON.stringify(m)); }
   function brLive() { return BR.state === 'live'; }
@@ -857,7 +858,8 @@ suite Main PCBA
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(defs + '\n\u0000\n' + script));
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
-  function brSetState(st) { BR.state = st; renderBridge(); renderAttach(); }
+  function brSetState(st) { BR.state = st; if (st !== 'live') { BR.tlm = {}; BR.tlmErr = {}; } renderBridge(); renderAttach(); brRedraw(); }
+  function brRedraw() { try { renderTargets(); renderExList(); } catch (e) { /* before the page is up */ } }
   function brConnect() {
     BR.want = true;
     if (BR.ws && BR.ws.readyState <= 1) return;
@@ -871,6 +873,8 @@ suite Main PCBA
       if (BR.ws !== ws) return;
       BR.ws = null;
       if (e.code === 4401 || BR.state === 'pair') { brSetState('pair'); return; }
+      // Another Plumb page took the bridge: stop here rather than take it back (two pages would trade it forever).
+      if (e.code === 4000) { BR.want = false; brSetState('off'); toast('Another Plumb page is using the bench bridge; Connect here to take it back'); return; }
       if (BR.running) log('info', 'Lost the bench bridge; the run carries on there. Reconnecting…');
       brSetState(BR.want ? 'connecting' : 'off');
       if (BR.want) { clearTimeout(BR.retry); BR.retry = setTimeout(brConnect, 3000); }
@@ -914,15 +918,37 @@ suite Main PCBA
     if (mine !== BR.hash) { toast('The bridge has another copy of this bench; try again'); return; }
     brSend({ type: 'run', ids: tests.map((t) => t.id), hash: mine });
   }
+  // A point's value for the Bench and Telemetry tabs: the bridge's live one while connected, else the simulation's.
+  function liveRead(tn, k) {
+    if (!brLive()) return sim.read(tn, k);
+    const ref = tn + '.' + k;
+    if (BR.tlmErr[ref]) throw new Error(BR.tlmErr[ref]);
+    if (!(ref in BR.tlm)) throw new Error('no reading yet');
+    return BR.tlm[ref];
+  }
+  function brCommand(text) {
+    return new Promise((resolve, reject) => {
+      const id = BR.nextCmd = (BR.nextCmd || 0) + 1;
+      BR.cmdWait[id] = { resolve, reject };
+      brSend({ type: 'command', id, text });
+      setTimeout(() => { if (BR.cmdWait[id]) { delete BR.cmdWait[id]; reject(new Error('The bridge didn\u2019t answer')); } }, 15000);
+    });
+  }
   function brMsg(m) {
     switch (m.type) {
+      case 'tlm': // merged: an instrument the bridge asks once a second isn't in every snapshot
+        Object.entries(m.values || {}).forEach(([k, v]) => { BR.tlm[k] = v; delete BR.tlmErr[k]; });
+        Object.entries(m.errors || {}).forEach(([k, e]) => { BR.tlmErr[k] = e; delete BR.tlm[k]; });
+        break;
+      case 'command-result': { const w = BR.cmdWait[m.id]; if (w) { delete BR.cmdWait[m.id]; m.error ? w.reject(new Error(m.error)) : w.resolve(m.value == null ? '' : m.value); } break; }
       case 'unpaired': BR.state = 'pair'; renderBridge(); break;
       case 'ready':
         brSetState('live'); log('info', 'Bench bridge ' + m.version + ' connected: runs go to the real targets');
+        brSend({ type: 'watch', on: true });
         if (m.running) brRunStarted(); else brLoad();
         break;
       case 'loaded': case 'targets':
-        BR.targets = m.targets || {}; if (m.hash) BR.hash = m.hash; renderAttach();
+        BR.targets = m.targets || {}; if (m.hash) BR.hash = m.hash; renderAttach(); brRedraw();
         if (BR.loadWait) { const r = BR.loadWait; BR.loadWait = null; r(m); }
         break;
       case 'log': log(m.kind, m.text); break;
@@ -945,6 +971,9 @@ suite Main PCBA
     const el = $('#bridge-row'); if (!el) return;
     const st = BR.state;
     const label = { off: 'Not connected', connecting: 'Connecting…', pair: 'Needs pairing', live: 'Connected' }[st];
+    // Chrome holds an https page's first connection to this PC until the visitor allows local network access.
+    clearTimeout(BR.hintTimer);
+    if (st === 'connecting') BR.hintTimer = setTimeout(() => { if (BR.state === 'connecting') toast('Still connecting: start the bridge (python bridge/run.py), and if Chrome asks to allow access to devices on your local network, choose Allow'); }, 4000);
     el.innerHTML = '<span class="tb-chip' + (st === 'live' ? '' : ' off') + '" title="The bench bridge runs tests on real targets from this PC: python bridge/run.py">' + (st === 'live' ? '✓ ' : '') + label + '</span>' +
       (st === 'pair' ? '<input class="tb-pin tb-bridge-code" id="bridge-code" placeholder="Code" inputmode="numeric" autocomplete="off" title="The pairing code the bridge printed when it started"><button class="btn btn-plain" id="bridge-pair">Pair</button>' : '') +
       '<button class="btn btn-plain" id="bridge-btn">' + (st === 'off' ? 'Connect' : 'Disconnect') + '</button>';
@@ -1545,18 +1574,22 @@ suite Main PCBA
 
   /* ---------- Bench view ---------- */
 
+  // Whether a target can be used now: what the bridge reaches while connected (a device it's still waiting for counts,
+  // since a test may power it up), else the simulated switch.
+  function attached(name) { return brLive() ? !!(BR.targets[name] && BR.targets[name].ok) : !!sim.attached[name]; }
   function renderTargets() {
     const T = S.defs.targets;
     const order = defBlocks(S.defsText).blocks.map((b) => b.name);
     $('#targets').innerHTML = Object.values(T).map((t) => {
       const ip = ifacePath(t.iface);
-      const att = sim.attached[t.name];
+      const att = attached(t.name);
+      const bt = BR.targets[t.name] || {};
       const cmds = Object.values(t.commands);
       const k = order.indexOf(t.name);
       return '<div class="tb-card tb-target' + (att ? '' : ' off') + (k === INSP.k ? ' sel' : '') + '" data-target="' + t.name + '" data-k="' + k + '" title="Click for its properties">' +
         '<div class="tb-t-head"><div><div class="tb-t-name">' + esc(t.name) + '</div><div class="tb-t-title">' + esc(t.title) + '</div></div>' +
-        '<span class="tb-t-state">' + (att ? '<i class="ok"></i>Attached' : '<i></i>Not attached') + '</span></div>' +
-        '<div class="tb-t-iface"><span class="tb-chip">' + esc(ip.label) + '</span><span class="tb-dim">' + esc(ip.path) + ' · simulated here</span></div>' +
+        '<span class="tb-t-state"' + (brLive() && bt.reason ? ' title="' + esc(bt.reason) + '"' : '') + '>' + (brLive() && bt.waiting ? '<i></i>Waiting for it' : att ? '<i class="ok"></i>' + (brLive() ? 'Reached' : 'Attached') : '<i></i>' + (brLive() ? 'Not reachable' : 'Not attached')) + '</span></div>' +
+        '<div class="tb-t-iface"><span class="tb-chip">' + esc(ip.label) + '</span><span class="tb-dim">' + esc(ip.path) + (brLive() ? ' · through the bench bridge' : ' · simulated here') + '</span></div>' +
         (t.order.length ? '<table class="tb-tlm"><tbody>' + t.order.map((k) => {
           const tl = t.telemetry[k];
           return '<tr data-tlm="' + k + '"><td class="tb-tk">' + esc(k) + '</td><td class="tb-tv">–</td><td class="tb-tl">' + limText(tl) + '</td><td class="tb-spark"><svg viewBox="0 0 80 20" preserveAspectRatio="none"><polyline points=""/></svg></td></tr>';
@@ -1697,7 +1730,7 @@ suite Main PCBA
   function tickBench() {
     const T = S.defs.targets;
     Object.values(T).forEach((t) => t.order.forEach((k) => {
-      let v; try { v = sim.read(t.name, k); } catch (e) { v = null; }
+      let v; try { v = liveRead(t.name, k); } catch (e) { v = null; }
       const key = t.name + '.' + k;
       const h = S.hist[key] = S.hist[key] || [];
       h.push(typeof v === 'number' ? v : null); if (h.length > 60) h.shift();
@@ -1707,11 +1740,11 @@ suite Main PCBA
       const t = T[el.dataset.target]; if (!t) return;
       el.querySelectorAll('tr[data-tlm]').forEach((tr) => {
         const k = tr.dataset.tlm, tl = t.telemetry[k];
-        let v, err = null; try { v = sim.read(t.name, k); } catch (e) { err = e.message; }
+        let v, err = null; try { v = liveRead(t.name, k); } catch (e) { err = e.message; }
         const st = err ? 'none' : limitState(tl, v);
         const cell = tr.querySelector('.tb-tv');
         cell.className = 'tb-tv st-' + st;
-        cell.innerHTML = err ? '<span class="tb-dim">no answer</span>' : (st === 'red' ? '<i>✕</i>' : st === 'yellow' ? '<i>▲</i>' : '') + esc(typeof v === 'number' ? fmtQty(v, tl.unit) : v);
+        cell.innerHTML = err ? '<span class="tb-dim" title="' + esc(err) + '">no answer</span>' : (st === 'red' ? '<i>✕</i>' : st === 'yellow' ? '<i>▲</i>' : '') + esc(typeof v === 'number' ? fmtQty(v, tl.unit) : v);
         const h = S.hist[t.name + '.' + k].filter((x) => x != null);
         const pl = tr.querySelector('polyline');
         if (h.length > 1) {
@@ -1756,7 +1789,7 @@ suite Main PCBA
     const t = now();
     Object.values(S.defs.targets).forEach((tg) => tg.order.forEach((k) => {
       const key = tg.name + '.' + k;
-      let v; try { v = sim.read(tg.name, k); } catch (e) { v = null; }
+      let v; try { v = liveRead(tg.name, k); } catch (e) { v = null; }
       ringPush(X.rings[key] = X.rings[key] || ring(), t, v);
       X.samples++;
     }));
@@ -1788,7 +1821,7 @@ suite Main PCBA
       const cm = Object.values(tg.commands).filter((c) => hit(tg.name + '.' + c.name) || hit(tg.title));
       if (!tl.length && !cm.length) return;
       const ip = ifacePath(tg.iface);
-      h += '<div class="tb-ex-t' + (sim.attached[tg.name] ? '' : ' off') + '"><div class="tb-ex-th"><b>' + esc(tg.name) + '</b><span>' + esc(tg.title) + '</span><span class="tb-dim">' + esc(ip.path) + '</span></div>';
+      h += '<div class="tb-ex-t' + (attached(tg.name) ? '' : ' off') + '"><div class="tb-ex-th"><b>' + esc(tg.name) + '</b><span>' + esc(tg.title) + '</span><span class="tb-dim">' + esc(ip.path) + '</span></div>';
       if (tl.length) h += '<div class="tb-ex-sec">Telemetry</div>' + tl.map((k) => {
         const key = tg.name + '.' + k, t = tg.telemetry[k];
         return '<div class="tb-ex-row' + (X.sel === 't:' + key ? ' sel' : '') + '" data-ex="t:' + key + '">' +
@@ -1860,7 +1893,7 @@ suite Main PCBA
         '<tr><td>On the wire</td><td colspan="2"><code id="ex-wire"></code></td></tr>' +
         '<tr><td>As a step</td><td colspan="2"><code id="ex-step"></code></td></tr>' +
         '<tr><td>Used by</td><td colspan="2">' + (used.length ? used.map((x) => '<span class="tb-req">' + esc(x) + '</span>').join(' ') : '<span class="tb-dim">no test yet</span>') + '</td></tr></tbody></table>' +
-        '<div class="tb-dsend"><button class="btn btn-primary" id="ex-send"' + (sim.attached[tn] ? '' : ' disabled') + '>Send</button><span class="tb-sent" id="ex-sent"></span></div>';
+        '<div class="tb-dsend"><button class="btn btn-primary" id="ex-send"' + (attached(tn) ? '' : ' disabled') + '>Send</button><span class="tb-sent" id="ex-sent"></span></div>';
       exPreview();
     }
     liveValues();
@@ -2411,7 +2444,8 @@ suite Main PCBA
       $('#ctl-attach').innerHTML = Object.keys((S.defs && S.defs.targets) || {}).map((k) => {
         const t = BR.targets[k];
         const live = t && t.ok && !t.waiting;
-        const tip = !t ? 'Not checked yet' : t.waiting ? k + ': ' + t.reason : t.ok ? 'The bridge reaches ' + k : k + ': ' + t.reason;
+        const why = t && t.reason ? (t.reason.indexOf(k + ':') === 0 ? t.reason : k + ': ' + t.reason) : '';
+        const tip = !t ? 'Not checked yet' : t.ok && !t.waiting ? 'The bridge reaches ' + k : why;
         return '<span class="tb-chip' + (live ? '' : ' off') + '" title="' + esc(tip) + '">' + (live ? '✓ ' : t && t.waiting ? '… ' : '') + esc(k) + '</span>';
       }).join('');
       return;

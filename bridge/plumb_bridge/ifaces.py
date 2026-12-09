@@ -313,26 +313,30 @@ class JsonCrc:
             ack = self.acks.pop(msg_id)
         return ack.get(self.k['reply'], '') if returns == 'id' else ack.get(self.k['status'], '')
 
-    def read(self, point):
+    def peek(self, point):
+        """The latest value now, without waiting for a fresh line (the page's live view)."""
+        return self.read(point, wait=False)
+
+    def read(self, point, wait=True):
         q = point['query'].strip()
         m = re.match(r'^(\w+)\s+(\w+)(?:\s*÷\s*(\d+(?:\.\d+)?))?(?:\s*&\s*(0x[0-9A-Fa-f]+|\d+))?$', q)
         b = re.match(r'^bit\s+(\w+)\s+(\d+)$', q)
         if b:
-            v = self._field('field', b.group(1))
+            v = self._field('field', b.group(1), wait)
             return (int(v) >> int(b.group(2))) & 1
         if not m:
             raise BridgeError('Can\'t read the query "%s"' % q)
         src, key, div, mask = m.groups()
-        v = self._field(src, key)
+        v = self._field(src, key, wait)
         if mask:
             v = int(v) & int(mask, 0)
         if div:
             v = v / float(div)
         return v
 
-    def _field(self, src, key):
+    def _field(self, src, key, wait=True):
         # Wait up to the stale window for a fresh line (just after connecting, or between lines), then judge.
-        deadline = time.monotonic() + self.STALE
+        deadline = time.monotonic() + (self.STALE if wait else 0)
         with self.cond:
             while True:
                 obj, at = (self.fields, self.at) if src == 'field' else self.streams.get(src, ({}, 0.0))

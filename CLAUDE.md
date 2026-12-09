@@ -33,7 +33,10 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   Everything is in `docs/bridge.md`. **A step-language change goes into both parsers**, then `python -m
   plumb_bridge conformance` (from `bridge/`) and the test page. The page's side (`BR`, `brConnect`, `brMsg` in
   `app.js`): the bench panel's Bridge row connects and pairs; while connected, Run goes to the bridge, and its
-  events draw on the same rows (step results by line index), its operator questions in the page's dialog.
+  events draw on the same rows (step results by line index), its operator questions in the page's dialog. The
+  Bench and Telemetry tabs read the bridge's live values (`liveRead`, the `watch` message) and send commands through
+  it (`brCommand`); `attached(name)` is the bridge's reach while connected. A page another page displaced stops (close
+  code 4000) instead of taking the bridge back. Chrome asks once to allow local network access for the hosted page.
 - `docs/generator-suite.md`: the survey of a real pytest acceptance suite against Plumb, the plan, and Chris's
   decisions. The real mapping (client names) is private: `C:/Dovetail/scratch/plumb-generator/mapping.md`.
 
@@ -94,8 +97,8 @@ copy that changed since it last wrote).
    relaxed-limit and probe-stimulus runs count, labeled).
 3. Stored runs in `plumb_data`.
 4. The step-language growth in `docs/generator-suite.md` section 3, and pytest import and export (section 1).
-5. The bench bridge's next pieces (`docs/bridge.md`, *Not yet*): the Bench and Telemetry tabs reading the bridge
-   while it's connected, USBTMC and sigrok, `bridge.*` calls for probes and drives, and the first real hardware.
+5. The bench bridge's next pieces (`docs/bridge.md`, *Not yet*): USBTMC and sigrok, `bridge.*` calls for probes
+   and drives, stored runs with their conditions, and the first real hardware.
    The page never drives hardware itself (it simulates or hands the run to the bridge), so an energizing test
    always runs in the bridge.
 6. A hub link only when Chris says so.
