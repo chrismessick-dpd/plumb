@@ -2126,7 +2126,13 @@ suite Main PCBA
       const val = isNaN(v) ? null : r.text ? r.dict[v] : v;
       const st = limitState(t, val);
       ['ok', 'none', 'yellow', 'red'].forEach((s) => el.classList.toggle('st-' + s, s === st));
-      el.textContent = val == null ? 'no answer' : (st === 'red' ? '✕ ' : st === 'yellow' ? '▲ ' : '') + (typeof val === 'number' ? fmtQty(val, t.unit).replace(/ \S+$/, (m) => (t.unit && !el.classList.contains('tb-ex-v') ? m : '')) : val);
+      // The list draws the unit in its own cell: that cell takes the prefixed unit (mV, not V), so the number
+      // keeps its scale.
+      const listed = el.classList.contains('tb-ex-v'), q = typeof val === 'number' ? fmtQty(val, t.unit) : null;
+      const cut = q && t.unit ? q.lastIndexOf(' ') : -1;
+      el.textContent = val == null ? 'no answer' : (st === 'red' ? '✕ ' : st === 'yellow' ? '▲ ' : '') + (q == null ? val : listed && cut >= 0 ? q.slice(0, cut) : q);
+      const ucell = listed && el.nextElementSibling && el.nextElementSibling.classList.contains('tb-ex-u') ? el.nextElementSibling : null;
+      if (ucell) ucell.textContent = cut >= 0 ? q.slice(cut + 1) : t.unit;
     });
     document.querySelectorAll('[data-gauge]').forEach((el) => {
       const r = X.rings[el.dataset.gauge], v = r && r.len && !r.text ? r.v[ringAt(r, r.len - 1)] : NaN;
