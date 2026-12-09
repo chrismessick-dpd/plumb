@@ -12,10 +12,17 @@
 .proj.active .ring-val { stroke: #fff; }
 .proj-lab { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
 .proj.active .proj-lab { color: rgba(255, 255, 255, 0.7); }
-.tb-labctl { padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow-sm), 0 0 0 1px var(--hair); background: var(--warn-hatch), var(--bg-elev); }
-.tb-labctl-head { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+/* The page head is one compact row (Chris, 2026-12-08): client project, bench name, Details, and the counts, with the
+   bridge, attached targets, and the simulated fault on the right. No panel. */
+.plumb-page .tb-head { align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 12px; }
+.tb-head-text { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; flex: 1 1 auto; }
+.tb-head .page-sub { flex-wrap: nowrap; white-space: nowrap; }
+.tb-head .eyebrow { margin: 0; font-size: 11px; }
+.tb-head .page-title { font-size: 20px; line-height: 1.2; margin: 0; }
+.tb-head .page-sub { font-size: 12.5px; gap: 4px 8px; }
+.tb-head .page-sub .sep { margin: 0 2px; }
+.tb-headctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
 .tb-ctl-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); font-weight: 600; }
-.tb-ctl-row > span:first-child { width: 58px; }
 .tb-bridge { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tb-bridge .btn { padding: 1px 8px; font-size: 12px; }
 .tb-bridge-code { width: 70px; }
@@ -435,7 +442,7 @@ body.tb-resizing { cursor: col-resize; user-select: none; }
 .tb-modal-btns { display: flex; gap: 8px; justify-content: flex-end; }
 
 @media (max-width: 600px) {
-  .tb-labctl { width: 100%; box-sizing: border-box; }
+  .tb-headctl { width: 100%; }
   .tb-ctl { align-items: flex-start; }
   .tb-steps { padding-left: 12px; }
   .tb-step { grid-template-columns: 14px 1fr 66px; }

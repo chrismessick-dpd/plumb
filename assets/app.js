@@ -1034,9 +1034,9 @@ suite Main PCBA
       (st === 'off' ? '<button class="btn btn-plain" id="bridge-start" title="Starts the bench bridge on this PC (needs the launcher: python bridge/run.py install-launcher, once)">Start bridge</button>' : '') +
       '<button class="btn btn-plain" id="bridge-btn">' + (st === 'off' ? 'Connect' : 'Disconnect') + '</button>' +
       (st === 'live' ? '<button class="btn btn-plain" id="bridge-quit" title="Stops the bridge on this PC and frees its adapters"' + (BR.running ? ' disabled' : '') + '>Stop bridge</button>' : '');
-    $('.tb-labctl-head').textContent = st === 'live' ? 'Bench bridge' : 'Simulated bench';
     $('#ctl-fault-row').hidden = st === 'live';
-    $('#runs-note').textContent = st === 'live' ? 'Runs go to the real targets through the bench bridge' : 'Runs are simulated until you connect the bench bridge';
+    $('#runs-note').textContent = st === 'live' ? 'Runs on the real bench' : 'Simulated runs';
+    $('#runs-note').title = st === 'live' ? 'Runs go to the real targets through the bench bridge' : 'Runs are simulated until you connect the bench bridge';
   }
 
   /* ---------- Rendering: rows ---------- */

@@ -110,14 +110,13 @@
     </header>
     <div class="page tb-empty" id="empty" hidden></div>
     <div class="page plumb-page">
-      <div class="page-head">
-        <div class="page-head-text">
-          <div class="eyebrow" id="bench-eyebrow"></div>
+      <div class="page-head tb-head">
+        <div class="page-head-text tb-head-text">
+          <span class="eyebrow" id="bench-eyebrow"></span>
           <h1 class="page-title"><span id="bench-title"></span> <button class="btn btn-plain tb-edit-bench" data-act="edit-bench" title="Name, client project, and the Signoff EE board this bench tests">Details</button></h1>
-          <div class="page-sub"><span id="bench-sub"></span><span class="sep">·</span><span id="bench-board"></span><span class="sep">·</span><span class="tb-dim" id="runs-note">Runs are simulated until you connect the bench bridge</span></div>
+          <div class="page-sub"><span id="bench-sub"></span><span class="sep">·</span><span id="bench-board"></span><span class="sep">·</span><span class="tb-dim" id="runs-note" title="Runs are simulated until you connect the bench bridge">Simulated runs</span></div>
         </div>
-        <div class="card tb-labctl">
-          <div class="tb-labctl-head">Simulated bench</div>
+        <div class="tb-headctl">
           <div class="tb-ctl-row"><span>Bridge</span><span class="tb-bridge" id="bridge-row"></span></div>
           <label class="tb-ctl-row"><span>Attached</span><span class="tb-attach" id="ctl-attach"></span></label>
           <label class="tb-ctl-row" id="ctl-fault-row"><span>Fault</span>
