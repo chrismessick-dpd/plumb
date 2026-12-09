@@ -127,8 +127,8 @@ text and its targets), `run`, `abort`, and the events `step`, `test`, `current`,
    the bridge as `bridge`; `add-app ID --port N [--title T] -- COMMAND …`, `remove-app ID`, `apps`, and
    `uninstall-launcher`. The handler reads only the id from `plumb-app://start/ID` and starts that id's listed command
    line; anything else (a path, a query, an unlisted id) starts nothing. The page's Start bridge opens
-   `plumb-app://start/bridge`; Stop bridge sends `bye`, which the bridge refuses during a run. **Not installed**: it's
-   a registry write, waiting for your OK (the dry run shows exactly what it writes).
+   `plumb-app://start/bridge`; Stop bridge sends `bye`, which the bridge refuses during a run. It's
+   installed on Chris's PC (2026-12-08).
 
 ## 6. Status and open
 
@@ -139,5 +139,4 @@ Open:
 - The page connects only to the bridge. A target on another app (`interface app <id> <port>`) has its JSON form and
   passes the schema, but the page doesn't yet open a second socket for it.
 - A text form for `confirm` and `stop` on commands that aren't CAN wires.
-- Installing the launcher on this PC (your OK).
 - Nothing is pushed; no hardware tried on the contract yet.

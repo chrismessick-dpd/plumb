@@ -34,7 +34,7 @@ starts the simulated supply and board.
 **Start bridge from the page** (Windows): `python bridge/run.py install-launcher` once registers `plumb-app:` links for
 this user and lists the bridge; the Bridge row's Start bridge then opens `plumb-app://start/bridge`, and Stop bridge
 stops it (refused during a run), freeing its adapters. `--dry-run` shows the registry values first; see
-`docs/app-contract.md`, section 5. Not installed on Chris's PC yet.
+`docs/app-contract.md`, section 5. Installed on Chris's PC (2026-12-08).
 
 ## Who may use it
 

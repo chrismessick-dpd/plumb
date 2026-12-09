@@ -57,7 +57,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   `contract/plumb-app.schema.json`, `contract/examples.json`, `assets/contract.js` and `bridge/plumb_bridge/contract.py`
   (text and JSON, a validator), `contract/reference_app.py`. The bridge and page speak only the contract's packets: a
   packet change goes into the schema, both sides, and the examples. Launch links `plumb-app://start/<id>`
-  (`bridge/run.py install-launcher`): not installed (a registry write, Chris's OK). Open: the page connecting to apps
+  (`bridge/run.py install-launcher`): installed on Chris's PC 2026-12-08. Open: the page connecting to apps
   other than the bridge, and a text form for `confirm` and `stop` outside CAN wires.
 - `docs/generator-suite.md`: the survey of a real pytest acceptance suite against Plumb, the plan, and Chris's
   decisions. The real mapping (client names) is private: `C:/Dovetail/scratch/plumb-generator/mapping.md`.
