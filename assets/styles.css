@@ -313,8 +313,9 @@ body.tb-resizing { cursor: col-resize; user-select: none; }
 .tb-pf-strip { display: flex; align-items: stretch; gap: 10px; flex: none; }
 .tb-pf:not(.narrow) .tb-pf-strip:has(.tb-pf-tiles[hidden]) { display: none; }
 .tb-pf-drawerbtn { flex: none; align-self: center; font-size: 12.5px; display: none; }
-.tb-pf-tiles { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 8px; flex: 1; min-width: 0; scrollbar-width: thin; }
-.tb-pf-tile { flex: none; min-width: 120px; padding: 5px 10px 7px; background: var(--bg-elev); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm), 0 0 0 1px var(--hair); cursor: pointer; }
+/* Favorites wrap into a grid; past three rows the grid scrolls so the plot keeps its room. */
+.tb-pf-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; flex: 1; min-width: 0; max-height: 186px; overflow-y: auto; scrollbar-width: thin; }
+.tb-pf-tile { min-width: 0; padding: 5px 10px 7px; background: var(--bg-elev); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm), 0 0 0 1px var(--hair); cursor: pointer; }
 .tb-pf-tile:hover { box-shadow: var(--shadow-sm), 0 0 0 1px var(--hair-2); }
 .tb-pf-tile.sel { box-shadow: 0 0 0 2px var(--accent); }
 .tb-pf-tn { display: flex; align-items: center; gap: 6px; font: 10.5px var(--mono); color: var(--text-2); }
