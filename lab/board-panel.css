@@ -1,0 +1,79 @@
+/* Plumb lab: board panel. Built on the suite's tokens (assets/suite.css). */
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+
+.pp-bar { display: flex; align-items: center; gap: 16px; padding: 10px 18px; background: var(--bg-elev);
+  border-bottom: 1px solid var(--hair); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+.pp-brand { display: flex; align-items: center; gap: 10px; }
+.pp-mark { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+.pp-mark svg { width: 13px; height: 21px; }
+.pp-title { font-weight: 650; font-size: 15px; }
+.pp-sub { font-size: 12px; color: var(--text-3); }
+.pp-status { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.pp-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+  background: var(--bg-sunk); border: 1px solid var(--hair); color: var(--text-2); white-space: nowrap; }
+.pp-pill b { color: var(--text); font-weight: 600; }
+.pp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pass); }
+.pp-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pp-icon { padding: 6px 8px; }
+.pp-icon svg { width: 16px; height: 16px; display: block; }
+
+.pp-main { padding: 18px; max-width: 1240px; margin: 0 auto; }
+.pp-stage { position: relative; width: 100%; }
+.pp-board { display: block; width: 100%; height: auto; }
+
+/* The board drawing (SVG, millimeters). */
+.pp-edge { fill: var(--bg-elev); stroke: var(--text-3); stroke-width: 0.5; }
+.pp-hole { fill: var(--bg); stroke: var(--hair-2); stroke-width: 0.35; }
+.pp-holepad { fill: none; stroke: var(--hair-2); stroke-width: 0.6; }
+.pp-part rect { fill: var(--bg-sunk); stroke: var(--hair-2); stroke-width: 0.3; }
+.pp-part text { fill: var(--text-3); font-size: 2.6px; font-family: var(--sans); }
+.pp-part.ic rect { stroke-dasharray: 0.8 0.6; }
+.pp-part.bused text { display: none; }   /* the bus reading on top names it */
+.pp-conn { fill: var(--bg-sunk); stroke: var(--text-3); stroke-width: 0.35; }
+.pp-conn.on { stroke: var(--accent); stroke-width: 0.7; }
+.pp-conn.fault { stroke: var(--issue); stroke-width: 0.7; }
+.pp-silk { fill: var(--text); font-size: 6px; font-weight: 700; font-family: var(--sans); text-anchor: middle; }
+/* The controls over each load, positioned in percent of the board by board-panel.js. */
+.pp-overlay { position: absolute; inset: 0; pointer-events: none; }
+.pp-load { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: stretch;
+  gap: 5px; pointer-events: auto; }
+.pp-tele { overflow: hidden; background: var(--bg); border: 1px solid var(--hair); border-radius: 8px; padding: 6px 7px 5px; text-align: center;
+  box-shadow: var(--shadow-sm); min-width: 0; }
+.pp-v, .pp-i { overflow: hidden; text-overflow: clip; }
+.pp-v { font-family: var(--mono); font-size: clamp(11px, 1.35vw, 16px); font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
+.pp-i { font-family: var(--mono); font-size: clamp(10px, 1.1vw, 13px); color: var(--text-2); white-space: nowrap; }
+.pp-unit { color: var(--text-3); font-weight: 500; margin-left: 2px; }
+.pp-spark { display: block; width: 100%; height: 14px; margin-top: 3px; }
+.pp-spark path { fill: none; stroke: var(--accent); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.pp-load.off .pp-v, .pp-load.off .pp-i { color: var(--text-3); }
+.pp-load.off .pp-spark path { stroke: var(--hair-2); }
+
+.pp-btn { overflow: hidden; text-overflow: ellipsis; min-width: 0; font: inherit; font-size: clamp(11px, 1.1vw, 13px); font-weight: 600; border-radius: 8px; padding: 6px 4px; cursor: pointer;
+  border: 1px solid var(--hair-2); background: var(--bg-elev); color: var(--text); white-space: nowrap; }
+.pp-btn:hover { border-color: var(--accent); }
+.pp-load.on .pp-btn { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pp-load.pending .pp-btn { opacity: 0.65; cursor: progress; }
+/* A fault is never told by hue alone: stripes and a cross (Chris is colorblind). */
+.pp-load.fault .pp-tele { border-color: var(--issue); background-image: var(--issue-hatch); }
+.pp-load.fault .pp-btn { border-color: var(--issue); color: var(--issue); background: var(--bg); }
+.pp-flag { font-family: var(--sans); font-size: clamp(10px, 1vw, 12px); font-weight: 700; color: var(--issue); letter-spacing: 0; }
+
+.pp-bus { position: absolute; transform: translate(-50%, -50%); pointer-events: none; text-align: center;
+  font-family: var(--mono); font-size: clamp(10px, 1.05vw, 13px); background: var(--bg); border: 1px solid var(--hair);
+  border-radius: 6px; padding: 3px 7px; box-shadow: var(--shadow-sm); white-space: nowrap; }
+.pp-bus small { display: block; font-family: var(--sans); color: var(--text-3); font-size: 10.5px; }
+
+.pp-foot { display: flex; align-items: center; gap: 14px; margin-top: 14px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.pp-grow { flex: 1; }
+.pp-check { display: inline-flex; gap: 6px; align-items: center; }
+.pp-note { color: var(--text-3); }
+
+@media (max-width: 720px) {
+  .pp-main { padding: 10px 8px; }
+  .pp-actions { margin-left: 0; }
+  .pp-tele { padding: 4px 3px; }
+  .pp-spark { display: none; }
+}
+.pp-warn { color: var(--warn); font-size: 0.8em; }
+.pp-pill.pp-armed { border-color: var(--warn); background-image: var(--warn-hatch); }
+.pp-pill.pp-bad, .pp-note.pp-bad { color: var(--issue); }

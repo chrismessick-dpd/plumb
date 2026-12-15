@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- Plumb lab: a power board's panel. The board drawn to scale, with an On/Off button and live voltage and current
+     above each load's output connector. Simulated values only. It ships a made-up board; a real board's picture
+     (plumb.board/1, made from its PCB file) is opened from disk and never stored in this repo. Changes nothing
+     in assets/. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>Plumb lab · Board panel</title>
+<link rel="stylesheet" href="../assets/suite.css">
+<link rel="stylesheet" href="board-panel.css">
+</head>
+<body>
+<header class="pp-bar">
+  <div class="pp-brand">
+    <span class="pp-mark" aria-hidden="true"><svg viewBox="0 0 20 32"><path d="M10 1v8" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><rect x="5.5" y="9" width="9" height="3" rx="1" fill="#fff"/><path d="M4 13.5h12l-1.6 4.4L10 30.5 5.6 17.9z" fill="#fff"/></svg></span>
+    <div>
+      <div class="pp-title" id="pp-title">Board panel</div>
+      <div class="pp-sub">Plumb lab · simulated values</div>
+    </div>
+  </div>
+  <div class="pp-status" id="pp-status"></div>
+  <div class="pp-actions">
+    <button class="btn" data-act="connect" id="pp-connect" hidden title="Read and switch the real board over its USB-CAN adapter">Connect</button>
+    <button class="btn" data-act="prepare" id="pp-prepare" hidden></button>
+    <button class="btn" data-act="arm" id="pp-arm" hidden title="Allow load commands until you disarm or disconnect">Arm switching</button>
+    <button class="btn" data-act="all-off" title="Turn every load off (Stop). Sends even when switching isn't armed">All off</button>
+    <button class="btn" data-act="open" title="Open a board picture (plumb.board/1 JSON)">Open board…</button>
+    <button class="btn" data-act="demo-board" id="pp-demo-btn" hidden>Use the demo board</button>
+    <button class="btn pp-icon" data-act="theme" title="Light or dark" aria-label="Light or dark">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="4"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" stroke-linecap="round"/></svg>
+    </button>
+    <input type="file" id="pp-file" accept=".json,application/json" hidden>
+  </div>
+</header>
+<main class="pp-main">
+  <div class="pp-stage" id="pp-stage">
+    <svg class="pp-board" id="pp-board" aria-label="Board outline"></svg>
+    <div class="pp-overlay" id="pp-overlay"></div>
+  </div>
+  <div class="pp-foot">
+    <span class="pp-note" id="pp-note"></span>
+    <span class="pp-grow"></span>
+    <button class="btn" data-act="trip" id="pp-trip-btn" title="Simulate a fault on a load that's on">Simulate a trip</button>
+  </div>
+</main>
+<script src="../assets/gsusb.js"></script>
+<script src="../assets/canlink.js"></script>
+<script src="board-panel.js"></script>
+</body>
+</html>
