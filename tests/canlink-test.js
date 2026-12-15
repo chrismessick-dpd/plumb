@@ -278,6 +278,24 @@
     C.onConfirm(async () => false);
     await l.disconnect();
   });
+  test('a board answering on two frames counts each seq on its own', async () => {
+    // A made-up board with a second command frame, 0x322, answered on 0x124 {seq 1, last 5}.
+    const { a, l, st } = await board('gsusb send=on', { seq: 7 });
+    const sup = { seq: 2 };
+    a.push(0x124, pb([[1, sup.seq]])); await tick();
+    const inner = a.onSend;
+    a.onSend = (f) => {
+      if (f.id === 0x322) { sup.seq = C.pbPadded(f.data).get(1).lo; a.push(0x124, pb([[1, sup.seq], [5, 1]])); return; }
+      inner(f);
+    };
+    l.arm(true);
+    const other = 'can 0x322 pb 1=#seq 2=9 echo 0x124 seq 1 result 5 enum NONE|DONE|NO ok DONE';
+    eq(await l.send(other), 'DONE · seq 3');
+    eq(await l.send(other), 'DONE · seq 4');
+    eq(await l.send(go(4)), 'DONE · seq 8', 'the first frame still counts from its own echo');
+    eq([st.seq, sup.seq], [8, 4]);
+    await l.disconnect();
+  });
   test('the first refusal stops the frames after it', async () => {
     const { a, l } = await board();
     l.arm(true);

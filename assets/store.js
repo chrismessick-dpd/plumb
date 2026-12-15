@@ -6,7 +6,7 @@
 // file per project, shaped like a Signoff review so the engine's GitHubStore syncs it:
 //
 //   projects/<id>.json   { schema: 1, id, meta: { name, project, board: { id, name } | null, deleted,
-//                          updatedAt, updatedBy }, bench: { defs, script }, summary: { … derived … } }
+//                          updatedAt, updatedBy }, bench: { defs, script, panel? }, summary: { … derived … } }
 //
 // `bench` is the truth; `summary` is derived whenever the file is written. Merging is whole-document and three-way,
 // as Loom's systems (loom/assets/store.js): each project's stamp (meta.updatedAt|updatedBy) as of the last sync is
@@ -47,6 +47,7 @@
   function stamp(p) { p.meta.updatedAt = nowIso(); p.meta.updatedBy = who(); }
   function create(o) {
     const p = { schema: 1, id: o.id || uid(), meta: { name: o.name || 'New bench', project: o.project || '', board: o.board || null }, bench: { defs: o.defs || '', script: o.script || '' } };
+    if (o.panel) p.bench.panel = o.panel;   // the Panel tab's text (assets/panel.js), only when there is one
     stamp(p); projects[p.id] = p; save();
     return p;
   }
@@ -58,7 +59,7 @@
       if (!(k in patch)) return;
       if (JSON.stringify(p.meta[k] == null ? null : p.meta[k]) !== JSON.stringify(patch[k] == null ? null : patch[k])) { p.meta[k] = patch[k]; changed = true; }
     });
-    ['defs', 'script'].forEach(k => { if (k in patch && p.bench[k] !== patch[k]) { p.bench[k] = patch[k]; changed = true; } });
+    ['defs', 'script', 'panel'].forEach(k => { if (k in patch && (p.bench[k] || '') !== (patch[k] || '')) { p.bench[k] = patch[k]; changed = true; } });
     if (changed) { stamp(p); save(); }
     return p;
   }

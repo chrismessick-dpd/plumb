@@ -151,6 +151,25 @@ target MAIN "Main PCBA (board under test)"
     return t.red || t.yellow ? 'ok' : 'none';
   }
 
+  // The demo bench's Panel tab (assets/panel.js): the Main PCBA's two relays as loads, drawn from Fabcheck's made-up
+  // package of that board.
+  const DEFAULT_PANEL = `# Smart Thermostat · Main PCBA panel (made-up demo)
+label J1 24 VAC
+label J3 USB
+load 1..2 at K{n}
+  is on MAIN.relay{n}
+  turn on MAIN.relay {n} on
+  turn off MAIN.relay {n} off
+bus Supply at J1 PSU.voltage
+status State MAIN.state
+status 3V3 MAIN.rail_3v3
+status Board °C MAIN.temp
+prepare Power up
+  PSU.set_current_limit 500 mA
+  PSU.set_voltage 24 V
+  PSU.output on until MAIN.state == RUN within 6 s
+`;
+
   /* ---------- The test script ---------- */
 
   const DEFAULT_SCRIPT = `# Smart Thermostat · Main PCBA bench tests (made-up demo)
@@ -1682,8 +1701,8 @@ suite Main PCBA
   }
   // Redraw only a card's CAN row, so a send or arming keeps the command picked and its result.
   function canBox(name) {
-    const el = document.querySelector('.tb-target[data-target="' + name + '"] .tb-canbox');
-    if (el) el.outerHTML = canRow(S.defs.targets[name]); else renderTargets();
+    const els = document.querySelectorAll('.tb-target[data-target="' + name + '"] .tb-canbox');
+    if (els.length) els.forEach((el) => { el.outerHTML = canRow(S.defs.targets[name]); }); else renderTargets();
   }
   async function canSend(target, cmd, wire) {
     const l = PlumbCan.link(target);
@@ -2653,6 +2672,7 @@ suite Main PCBA
     closeTarget();
     renderHead(); renderSide();
     if (!$('[data-pane="bench"]').hidden) { renderTargets(); tickBench(); }
+    if (PANEL) PANEL.open(p.bench.panel || '', p.meta.board || null);
   }
   function boardLink(b) {
     if (!b) return '<span class="tb-dim">No Signoff EE board</span>';
@@ -2758,7 +2778,7 @@ suite Main PCBA
       const bo = bid ? (known.concat(boards).find((x) => x.id === bid) || null) : null;
       const board = bo ? { id: bo.id, name: bo.name } : null;
       const project = card.querySelector('#bs-project').value.trim();
-      if (p) ST.update(p.id, { name, project, board });
+      if (p) { ST.update(p.id, { name, project, board }); if (PANEL && CUR === p.id) PANEL.open(ST.get(p.id).bench.panel || '', board); }
       else { const n = ST.create({ name, project, board, defs: NEW_DEFS, script: newScript(name) }); closeSheet(); openProject(n.id); renderSyncPill(); return; }
       closeSheet(); renderHead(); renderSide(); renderSyncPill();
     };
@@ -2773,7 +2793,7 @@ suite Main PCBA
       try { doc = JSON.parse(await f.text()); } catch (e) { toast('Not a bench file: ' + e.message); return; }
       const b = doc && doc.bench, m = (doc && doc.meta) || {};
       if (!b || typeof b.defs !== 'string' || typeof b.script !== 'string') { toast('Not a bench file: it needs bench.defs and bench.script'); return; }
-      const n = ST.create({ name: m.name || f.name.replace(/\.json$/i, ''), project: m.project || '', board: m.board || null, defs: b.defs, script: b.script });
+      const n = ST.create({ name: m.name || f.name.replace(/\.json$/i, ''), project: m.project || '', board: m.board || null, defs: b.defs, script: b.script, panel: typeof b.panel === 'string' ? b.panel : '' });
       closeSheet(); openProject(n.id); renderSyncPill();
       toast('Made ' + (m.name || 'the bench') + ' from ' + f.name + '; it stays in this browser until you Sync');
     };
@@ -2913,6 +2933,7 @@ suite Main PCBA
       document.querySelectorAll('.tb-pane').forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.tab; });
       if (b.dataset.tab === 'bench') { renderTargets(); tickBench(); } else closeTarget();
       if (b.dataset.tab === 'explore') renderExplorer();
+      if (PANEL) { if (b.dataset.tab === 'panel') PANEL.show(); else PANEL.hide(); }
     });
     $('#theme-btn').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
     $('#sync-pill').addEventListener('click', openSync);
@@ -3050,6 +3071,26 @@ suite Main PCBA
       $('#tabs [data-tab="explore"]').click();
       const row = document.querySelector('#ex-tlm [data-ex="t:' + key + '"]'); if (row) row.scrollIntoView({ block: 'center' });
     });
+    bindCan(targets);
+    targets.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act="send"]'); if (!b) return;
+      const el = b.closest('.tb-target'); const t = el.dataset.target;
+      const c = el.querySelector('[data-act="pick-cmd"]').value;
+      const args = [...el.querySelectorAll('[data-p]')].map((x) => (/\s/.test(x.value.trim()) && !/^[-+]?[\d.]+\s+\S+$/.test(x.value.trim()) ? '"' + x.value.trim() + '"' : x.value.trim()));
+      const out = el.querySelector('.tb-sent');
+      const line = t + '.' + c + (args.length ? ' ' + args.join(' ') : '');
+      try {
+        const r = await sendCommand(line, null);
+        out.innerHTML = '<code>' + esc(line) + '</code> → ' + esc(typeof r === 'number' ? trimNum(r, 5) : String(r).split('\n').join(' ⏎ ') || 'OK');
+        out.className = 'tb-sent ok';
+      } catch (err) { out.innerHTML = '<code>' + esc(line) + '</code> ✕ ' + esc(err.message); out.className = 'tb-sent bad'; }
+      tickBench();
+    });
+  }
+
+  // A target card's CAN and bridge controls (Connect, ■ stop, Arm sending), wherever a card's row is drawn: the Bench
+  // tab's cards and the Panel tab's head. Each row sits in an element with class tb-target and data-target.
+  function bindCan(targets) {
     targets.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act="can-conn"]'); if (!b) return;
       canToggle(b.closest('.tb-target').dataset.target);
@@ -3077,23 +3118,46 @@ suite Main PCBA
       try { PlumbCan.link(t).arm(b.checked); log('info', t + ': sending ' + (b.checked ? 'armed' : 'disarmed')); }
       catch (err) { b.checked = false; toast(err.message); }
     });
-    targets.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-act="send"]'); if (!b) return;
-      const el = b.closest('.tb-target'); const t = el.dataset.target;
-      const c = el.querySelector('[data-act="pick-cmd"]').value;
-      const args = [...el.querySelectorAll('[data-p]')].map((x) => (/\s/.test(x.value.trim()) && !/^[-+]?[\d.]+\s+\S+$/.test(x.value.trim()) ? '"' + x.value.trim() + '"' : x.value.trim()));
-      const out = el.querySelector('.tb-sent');
-      const line = t + '.' + c + (args.length ? ' ' + args.join(' ') : '');
-      try {
-        const r = await sendCommand(line, null);
-        out.innerHTML = '<code>' + esc(line) + '</code> → ' + esc(typeof r === 'number' ? trimNum(r, 5) : String(r).split('\n').join(' ⏎ ') || 'OK');
-        out.className = 'tb-sent ok';
-      } catch (err) { out.innerHTML = '<code>' + esc(line) + '</code> ✕ ' + esc(err.message); out.className = 'tb-sent bad'; }
-      tickBench();
-    });
   }
 
-  PlumbCan.onChange((l, why) => { try { if (why) { canBox(l.name); return; } renderTargets(); renderAttach(); renderExList(); renderRows(); } catch (e) { /* before the page is up */ } });
+  PlumbCan.onChange((l, why) => { try { if (PANEL) PANEL.redrawHead(); if (why) { canBox(l.name); return; } renderTargets(); renderAttach(); renderExList(); renderRows(); } catch (e) { /* before the page is up */ } });
+
+  /* ---------- The Panel tab (assets/panel.js, assets/boardpic.js) ---------- */
+  let PANEL = null;
+  // Why a panel step can't be sent as written: '' when the bench has its target and command, with that many parameters.
+  function panelCmdCheck(line) {
+    let s; try { s = parseStep(line); } catch (e) { return e.message; }
+    if (!s || s.kind !== 'command') return 'not a command step: ' + line;
+    const t = S.defs.targets[s.target];
+    if (!t) return 'no target ' + s.target;
+    const c = t.commands[s.cmd];
+    if (!c) return s.target + ' has no command ' + s.cmd;
+    if (s.args.length !== c.params.length) return s.target + '.' + s.cmd + ' takes ' + c.params.length + ' parameter' + (c.params.length === 1 ? '' : 's');
+    return '';
+  }
+  function mountPanel() {
+    const root = $('#pn-root'); if (!root || !window.PlumbPanel) return;
+    PANEL = PlumbPanel.mount({
+      root, demo: DEMO,
+      read: (ref) => { const i = ref.indexOf('.'); return liveRead(ref.slice(0, i), ref.slice(i + 1)); },
+      send: (line) => sendCommand(line, null),
+      toast,
+      lint: (spec, pic) => PlumbPanel.lint(spec, S.defs, pic, panelCmdCheck),
+      save: (text) => { if (!CUR || !ST.get(CUR)) return; ST.update(CUR, { panel: text }); renderSyncPill(); },
+      // The head's connection controls: a CAN target's own card row; the rest say where their readings come from.
+      connRows: (names) => names.map((n) => {
+        const t = S.defs.targets[n];
+        if (!t) return '';
+        if (isCan(n)) return '<div class="tb-target pn-target" data-target="' + esc(n) + '"><span class="pn-tname">' + esc(n) + '</span>' + canRow(t) + '</div>';
+        if (isCanTarget(n) && canByBridge()) return '<div class="tb-target pn-target" data-target="' + esc(n) + '"><span class="pn-tname">' + esc(n) + '</span>' + brCanRow(t) + '</div>';
+        return '<span class="pn-pill">' + esc(n) + ' <b>' + (brLive() ? 'through the bridge' : 'simulated') + '</b></span>';
+      }).join(''),
+      connBind: (el) => {
+        bindCan(el);
+        el.addEventListener('change', (e) => { if (e.target.closest('[data-act="br-arm"]')) PANEL.redrawHead(); });
+      },
+    });
+  }
 
   function loadDefs() {
     S.defs = parseDefs(S.defsText);
@@ -3113,7 +3177,8 @@ suite Main PCBA
       b.innerHTML = 'Demo: the made-up Smart Thermostat for Acme Climate. Benches here stay in this browser, and the bench is simulated. <a href="./">Leave the demo</a>';
       document.querySelectorAll('[data-demo-href]').forEach((a) => { a.href = a.getAttribute('href') + '?demo'; });
       // The demo bench: the thermostat's Main PCBA, linked to Signoff EE's demo board of the same name.
-      if (!ST.get(DEMO_ID)) ST.create({ id: DEMO_ID, name: 'Main PCBA bring-up', project: 'Smart Thermostat', board: { id: 'pdemo7', name: 'Main PCBA' }, defs: DEFAULT_DEFS, script: DEFAULT_SCRIPT });
+      if (!ST.get(DEMO_ID)) ST.create({ id: DEMO_ID, name: 'Main PCBA bring-up', project: 'Smart Thermostat', board: { id: 'pdemo7', name: 'Main PCBA' }, defs: DEFAULT_DEFS, script: DEFAULT_SCRIPT, panel: DEFAULT_PANEL });
+      else if (ST.get(DEMO_ID).bench.panel == null) ST.update(DEMO_ID, { panel: DEFAULT_PANEL });
     }
     $('#version').textContent = 'Build ' + ((window.PLUMB || {}).VERSION || 'dev');
     setView(S.view);
@@ -3121,6 +3186,7 @@ suite Main PCBA
     loadDefs();
     S.loading = true; reparse(false); S.loading = false;
     bind();
+    mountPanel();
     bindExplorer();
     bindInspector();
     bindAutocomplete();

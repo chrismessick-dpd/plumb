@@ -131,8 +131,9 @@ Fields at 0 aren't encoded (proto3). The frame goes out as CAN FD with bit-rate 
 for the adapter's echo, which means the frame went on the bus (another node ACKed it).
 
 **Echo.** Many boards answer a command in a state frame they publish. `echo ID seq F result F …` names that frame:
-- **The seq.** `#seq` is one past the seq the board last published in field `seq` (or one past the last seq sent,
-  if that's higher). With no state frame yet, the command is refused, except a `stop`.
+- **The seq.** `#seq` is one past the seq the board last published in field `seq` (or one past the last seq sent
+  answered on that frame, if that's higher). With no state frame yet, the command is refused, except a `stop`. A board
+  that answers on two frames (a controller's and a subsystem's, say) has each counted on its own.
 - **The wait.** The command waits up to 1 s for a frame `ID` whose `seq` field is the one sent.
 - **The answer.** It returns the `result` field's name when that's the `ok` name (`DONE · seq 7`). Otherwise it
   fails with the name and, if the board gave one, the `cause`: `NO (cause: hot) · seq 7`.

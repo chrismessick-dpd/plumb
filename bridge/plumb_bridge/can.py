@@ -17,7 +17,7 @@
         value N as no reading.
     command NAME params "can ID pb F=V … [echo ID seq F result F enum A|B ok B [cause F enum …]] [confirm] [stop]"
         Fields: F=V unsigned, Fs=V zigzag, F=#seq the next sequence number. With an echo the board answers in a state
-        frame: #seq is one past the seq it last published (or the last one sent, if higher), and the command waits
+        frame: #seq is one past the seq it last published (or the last one sent answered on that frame, if higher), and the command waits
         up to 1 s for the frame carrying that seq, then returns the result's name when it's the ok one and fails with
         the result and cause otherwise. Frames join with "then": in order, each waiting for its echo.
           confirm   the operator says yes before every send (the runner asks; see runner.py)
@@ -748,6 +748,7 @@ class CanTarget:
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
         self.seq, self.connected, self.err, self.bus = 0, False, None, None
+        self.seqs = {}   # the last seq sent, by the frame that echoes it (a board answering on two frames counts each)
         self.stop, self.thread = threading.Event(), None
         self.queries = {}
         self.held = {}                   # query text → (value or exception, time): `when` points, between frames
@@ -895,7 +896,7 @@ class CanTarget:
                     if f is not None:
                         v = f.get(echo['seq'])
                         pub = v[1] if v and v[0] == 0 else 0
-        return (max(pub or 0, self.seq) % SEQ_MAX) + 1, pub is not None
+        return (max(pub or 0, self.seqs.get(echo['id'] if echo else -1, 0)) % SEQ_MAX) + 1, pub is not None
 
     def confirm_text(self, wire):
         """The frames a confirm command would send, for the operator's question; None when it doesn't ask."""
@@ -939,6 +940,7 @@ class CanTarget:
         payload = encode_fields(c, seq)
         if any(x['v'] == '#seq' for x in c['fields']):
             self.seq = seq
+            self.seqs[c['echo']['id'] if c['echo'] else -1] = seq
         text = frame_text(c['id'], c['ext'], payload)
         self.ch.send(c['id'], c['ext'], payload)
         if not c['echo']:

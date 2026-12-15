@@ -505,3 +505,65 @@ body.tb-resizing { cursor: col-resize; user-select: none; }
 .tb-canlast { font-size: 12px; margin: 0 0 6px; word-break: break-word; color: var(--text-2); }
 .tb-canlast.bad { color: var(--issue); }
 .plumb-page:has(> [data-pane="explore"]:not([hidden])) { padding-bottom: 16px; }
+
+/* ---------- The Panel tab (assets/panel.js): the board to scale, readings and a button over each load ---------- */
+.pn { max-width: 1240px; }
+.pn-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.pn-status { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.pn-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+  background: var(--bg-sunk); border: 1px solid var(--hair); color: var(--text-2); white-space: nowrap; font-size: 12.5px; }
+.pn-pill b { color: var(--text); font-weight: 600; }
+.pn-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pn-conns { display: contents; }
+.pn-target { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; box-shadow: none; }
+.pn-target .tb-canbox { margin: 0; }
+.pn-target .tb-canlast { display: none; }
+.pn-tname { font-weight: 600; font-size: 12.5px; }
+.pn-stage { position: relative; width: 100%; }
+.pn-board { display: block; width: 100%; height: auto; }
+.pn-edge { fill: var(--bg-elev); stroke: var(--text-3); stroke-width: 0.5; }
+.pn-hole { fill: var(--bg); stroke: var(--hair-2); stroke-width: 0.35; }
+.pn-part rect { fill: var(--bg-sunk); stroke: var(--hair-2); stroke-width: 0.3; }
+.pn-part text { fill: var(--text-3); font-family: var(--sans); text-anchor: middle; }
+.pn-part.bused text { display: none; }   /* the bus reading on top names it */
+.pn-conn rect { fill: var(--bg-sunk); stroke: var(--text-3); stroke-width: 0.35; }
+.pn-conn.on rect { stroke: var(--accent); stroke-width: 0.7; }
+.pn-conn.fault rect { stroke: var(--issue); stroke-width: 0.7; }
+.pn-silk { fill: var(--text); font-weight: 700; font-family: var(--sans); text-anchor: middle; }
+.pn-overlay { position: absolute; inset: 0; pointer-events: none; }
+.pn-load { position: absolute; display: flex; flex-direction: column; align-items: stretch; gap: 5px; pointer-events: auto; }
+.pn-tele { overflow: hidden; background: var(--bg); border: 1px solid var(--hair); border-radius: 8px; padding: 6px 7px 5px; text-align: center; box-shadow: var(--shadow-sm); min-width: 0; }
+.pn-tele-flag { font-weight: 600; font-size: clamp(11px, 1.1vw, 13px); }
+.pn-v, .pn-i { overflow: hidden; white-space: nowrap; font-family: var(--mono); }
+.pn-v { font-size: clamp(11px, 1.35vw, 16px); font-weight: 600; letter-spacing: -0.02em; }
+.pn-i { font-size: clamp(10px, 1.1vw, 13px); color: var(--text-2); }
+.pn-unit { color: var(--text-3); font-weight: 500; margin-left: 2px; }
+.pn-spark { display: block; width: 100%; height: 14px; margin-top: 3px; }
+.pn-spark path { fill: none; stroke: var(--accent); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.pn-load.off .pn-v, .pn-load.off .pn-i, .pn-load.off .pn-tele-flag { color: var(--text-3); }
+.pn-load.off .pn-spark path { stroke: var(--hair-2); }
+.pn-btn { overflow: hidden; text-overflow: ellipsis; min-width: 0; font: inherit; font-size: clamp(11px, 1.1vw, 13px); font-weight: 600; border-radius: 8px;
+  padding: 6px 4px; cursor: pointer; border: 1px solid var(--hair-2); background: var(--bg-elev); color: var(--text); white-space: nowrap; }
+.pn-btn:hover { border-color: var(--accent); }
+.pn-load.on .pn-btn { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pn-load.pending .pn-btn { opacity: 0.65; cursor: progress; }
+/* A trip is never told by hue alone: stripes and a cross (Chris is colorblind). */
+.pn-load.fault .pn-tele { border-color: var(--issue); background-image: var(--issue-hatch); }
+.pn-load.fault .pn-btn { border-color: var(--issue); color: var(--issue); background: var(--bg); }
+.pn-flag { font-family: var(--sans); font-size: clamp(10px, 1vw, 12px); font-weight: 700; color: var(--issue); }
+.pn-warn { color: var(--warn); font-size: 0.8em; }
+.pn-bus { position: absolute; transform: translate(-50%, -50%); pointer-events: none; text-align: center; font-family: var(--mono);
+  font-size: clamp(10px, 1.05vw, 13px); background: var(--bg); border: 1px solid var(--hair); border-radius: 6px; padding: 3px 7px;
+  box-shadow: var(--shadow-sm); white-space: nowrap; }
+.pn-bus small { display: block; font-family: var(--sans); color: var(--text-3); font-size: 10.5px; }
+.pn-empty { padding: 28px; border: 1px dashed var(--hair-2); border-radius: 10px; color: var(--text-2); text-align: center; }
+.pn-empty .btn { margin-left: 8px; }
+.pn-editor { margin-top: 14px; }
+.pn-editor textarea { width: 100%; min-height: 220px; box-sizing: border-box; font-family: var(--mono); font-size: 12.5px; line-height: 1.5;
+  padding: 10px 12px; border: 1px solid var(--hair-2); border-radius: 8px; background: var(--bg); color: var(--text); resize: vertical; }
+.pn-lint { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; color: var(--text-2); }
+.pn-lint li { padding: 2px 0; }
+.pn-lint li.ok { color: var(--text-3); }
+.pn-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 12.5px; flex-wrap: wrap; }
+.pn-grow { flex: 1; }
+@media (max-width: 720px) { .pn-tele { padding: 4px 3px; } .pn-spark { display: none; } }

@@ -20,8 +20,8 @@
          reads the raw value N as no reading.
      command NAME params "can ID pb F=V … [echo ID seq F result F enum A|B ok B [cause F enum …]] [confirm] [stop]"
          Fields to encode: F=V unsigned, Fs=V zigzag sint32, F=#seq the next sequence number. With an echo the
-         board answers on frame ID: #seq is one more than the seq it last published (or than the last one sent,
-         if that's higher), and the command waits up to 1 s for the frame whose seq field is the one sent, then
+         board answers on frame ID: #seq is one more than the seq it last published (or than the last one sent
+         answered on that frame, if that's higher), and the command waits up to 1 s for the frame whose seq field is the one sent, then
          returns the result's name when it's the ok one and fails with the result and cause otherwise.
            confirm   the operator says yes before every send (onConfirm)
            stop      sent even when sending isn't armed, and never asks: the way to make the board safe
@@ -321,7 +321,9 @@
       this.overflows = 0;
       this.total = 0;
       this.rate = 0;
-      this.seq = 0;          // the last seq sent
+      this.seq = 0;          // the last seq sent, on any frame
+      this.seqs = new Map(); // the last seq sent, by the frame that echoes it: a board answering on two frames
+                             // (say a controller's and a subsystem's) counts each on its own
       this.armed = false;    // sending allowed (a stop command doesn't ask)
       this.sent = 0;
       this.lastSend = null;  // { text, at, ok, result }
@@ -409,7 +411,8 @@
     }
     get canSend() { return !!(this.cfg && this.cfg.send); }
 
-    // The seq a command carries: one past the board's (from its echo frame) or ours, whichever is higher.
+    // The seq a command carries: one past the board's (from its echo frame) or the last we sent answered on that
+    // frame, whichever is higher.
     nextSeq(echo) {
       let pub = null;
       const e = echo && this.frames.get(echo.id);
@@ -417,7 +420,7 @@
         const f = this._decoded(e), v = f && f.get(echo.seq);
         if (f) pub = v && v.wt === 0 ? v.lo : 0;
       }
-      return { seq: (Math.max(pub || 0, this.seq) % SEQ_MAX) + 1, known: pub !== null };
+      return { seq: (Math.max(pub || 0, this.seqs.get(echo ? echo.id : -1) || 0) % SEQ_MAX) + 1, known: pub !== null };
     }
 
     stats() {
@@ -483,7 +486,7 @@
       const ns = this.nextSeq(c.echo);
       if (c.echo && !ns.known && !stop) throw new Error('No frame with id 0x' + c.echo.id.toString(16).toUpperCase() + ' to take the board’s seq from yet');
       const payload = encodeFields(c, ns.seq);
-      if (c.fields.some((x) => x.v === '#seq')) this.seq = ns.seq;
+      if (c.fields.some((x) => x.v === '#seq')) { this.seq = ns.seq; this.seqs.set(c.echo ? c.echo.id : -1, ns.seq); }
       const text = frameText({ id: c.id, ext: c.ext, payload });
       let waiter = null, echoed = null;
       if (c.echo) {

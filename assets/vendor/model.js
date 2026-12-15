@@ -1820,16 +1820,32 @@
     a.sections.forEach(function (x) {
       var s = x.sec;
       out.push(new Array(Math.min(6, s.level + 1) + 1).join('#') + ' ' + (s.title || 'Untitled') + (s.kind ? ' (' + s.kind + ')' : ''), '');
-      var fence = false, lines = String(s.body || '').split('\n').map(function (l) {
-        if (/^\s*```/.test(l)) { fence = !fence; return l; }
-        if (fence) return l;
-        var lw2 = specLinkOf(l);
-        if (lw2) return '*' + lw2 + ': ' + l.replace(specLinkRe(lw2), '').trim() + '*';
-        if (/^\s*parts:/i.test(l)) return '*Parts: ' + l.replace(/^\s*parts:\s*/i, '') + '*';
-        if (specPinsOn() && /^\s*part:/i.test(l)) return '*Part: ' + l.replace(/^\s*part:\s*/i, '') + '*';
-        return inline(l);
+      // Each line with the kind of block specBlocks makes of it. Scribe starts a block on a gist, link,
+      // Parts, list, table, or fence line with no blank line before it; Markdown would fold such a line
+      // into the paragraph or quote above (a gist's quote swallows the text under it), so a blank line
+      // goes between blocks of different kinds, and around every one-line block.
+      var fence = false, lines = [];
+      String(s.body || '').split('\n').forEach(function (l) {
+        var t = l.trim();
+        if (/^```/.test(t)) { lines.push({ k: 'code', t: l, open: !fence }); fence = !fence; return; }
+        if (fence) { lines.push({ k: 'code', t: l }); return; }
+        if (!t) { lines.push({ k: '', t: '' }); return; }
+        var lw2 = specLinkOf(t);
+        if (lw2) lines.push({ k: 'one', t: '*' + lw2 + ': ' + t.replace(specLinkRe(lw2), '').trim() + '*' });
+        else if (/^parts:/i.test(t)) lines.push({ k: 'one', t: '*Parts: ' + t.replace(/^parts:\s*/i, '') + '*' });
+        else if (specPinsOn() && /^part:/i.test(t)) lines.push({ k: 'one', t: '*Part: ' + t.replace(/^part:\s*/i, '') + '*' });
+        else if (/^>/.test(t) || (specPowerOn() && /^power:/i.test(t))) lines.push({ k: 'one', t: inline(l) });
+        else if (/^\|/.test(t)) lines.push({ k: 'table', t: inline(l) });
+        else if (/^(\s*)([-*]|\d+[.)])\s+/.test(l)) lines.push({ k: 'li', t: inline(l) });
+        else lines.push({ k: 'p', t: inline(l) });
       });
-      out.push(lines.join('\n').replace(/\s+$/, ''), '');
+      var body = [];
+      lines.forEach(function (x, i) {
+        var prev = lines[i - 1];
+        if (prev && prev.k && x.k && (x.k !== prev.k || x.k === 'one' || x.open)) body.push('');
+        body.push(x.t);
+      });
+      out.push(body.join('\n').replace(/\s+$/, ''), '');
     });
     var reqs = liveReqs(project).filter(function (q) { return q.status !== 'deprecated'; });
     if (reqs.length) {

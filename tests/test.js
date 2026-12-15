@@ -110,6 +110,42 @@
     let refused = false; try { await ST.sync({ token: '', fetch: gh.fetch }); } catch (e) { refused = /Sign in/.test(e.message); }
     ok(refused, 'sync without a token refuses');
 
+    // The Panel tab's text (assets/panel.js): loads by template, buses, status, a guarded prepare, and lint.
+    {
+      const PP = window.PlumbPanel;
+      const sp = PP.parse([
+        '# a comment', 'hide J5 P7', 'move P6 below J4 gap 2 mm', 'label J4 48V IN',
+        'load 1..3 at J8.{n}', '  volts PSU.vload{n}', '  is on MAIN.load{n}_on', '  turn on MAIN.load_on {n-1}', '  turn off MAIN.load_off {n-1}', '  clear MAIN.clear_fault {n+7}',
+        'bus 48V at J4 MAIN.bus48', 'status Mode MAIN.mode', 'all off MAIN.stop',
+        'prepare Enter Maintenance', '  MAIN.maintenance until MAIN.mode == MAINTENANCE within 2 s', '  MAIN.clear if MAIN.state == ABORTED|FAULTED until MAIN.state == STOPPED within 500 ms',
+      ].join('\n'));
+      ok(!sp.errors.length, 'a panel parses cleanly');
+      ok(sp.loads.length === 3 && sp.loads[2].at === 'J8.3' && sp.loads[2].volts === 'PSU.vload3' && sp.loads[0].turnOn === 'MAIN.load_on 0' && sp.loads[1].clear === 'MAIN.clear_fault 9', 'panel loads fill {n}, {n-1}, and {n+7}');
+      ok(sp.hide.join() === 'J5,P7' && sp.moves[0].gap === 2 && sp.labels.J4 === '48V IN' && sp.buses[0].point === 'MAIN.bus48' && sp.status[0].label === 'Mode' && sp.allOff === 'MAIN.stop', 'panel hide, move, label, bus, status, and all off');
+      const st = sp.prepare.steps;
+      ok(sp.prepare.label === 'Enter Maintenance' && st.length === 2 && st[0].until.is[0] === 'MAINTENANCE' && st[0].ms === 2000 && st[1].onlyIf.is.join() === 'ABORTED,FAULTED' && st[1].ms === 500 && st[1].send === 'MAIN.clear', 'panel prepare steps keep their guards');
+      const bad = PP.parse('load 1 at J1\n  volume X.y\n  stray\nfrobnicate');
+      ok(bad.errors.length === 3 && bad.errors[0].line === 2 && bad.errors[2].line === 4, 'panel errors name their lines');
+      ok(PP.parse('  is on A.b').errors.length === 1, 'an indented line with nothing above it is an error');
+      const defs = { targets: { MAIN: { telemetry: { load1_on: {}, mode: {} }, commands: {} } } };
+      const issues = PP.lint(PP.parse('load 1 at J9\n  is on MAIN.load1_on\n  turn on MAIN.go\n  turn off MAIN.go\nstatus Mode MAIN.mood'), defs, { parts: [{ ref: 'J1' }] }, (l) => (/^MAIN\.go$/.test(l) ? 'MAIN has no command go' : ''));
+      ok(issues.some((x) => /no connector J9/.test(x)) && issues.some((x) => /no command go/.test(x)) && issues.some((x) => /no point mood/.test(x)), 'panel lint names missing connectors, commands, and points');
+      ok(PP.truthy('closed') && PP.truthy(1) && !PP.truthy('open') && !PP.truthy(0) && PP.matches('run', ['RUN']) && PP.matches(3, ['3']), 'panel readings: on words and case-insensitive matches');
+      const lay = PP.layout({ parts: [{ ref: 'J4', x: 0, y: 0, w: 10, h: 5 }, { ref: 'P6', x: 50, y: 50, w: 6, h: 4 }, { ref: 'J5', x: 20, y: 0, w: 4, h: 4 }] }, PP.parse('hide J5\nmove P6 below J4 gap 2 mm'));
+      const p6 = lay.parts.find((p) => p.ref === 'P6');
+      ok(lay.parts.length === 2 && p6.x === 2 && p6.y === 7, 'panel layout hides and moves connectors');
+    }
+
+    // The board picture from a fab package (assets/boardpic.js): Fabcheck's made-up thermostat package.
+    {
+      const bytes = new Uint8Array(await (await fetch('../../pcb_dfm/demo/thermostat-main-pcba.zip')).arrayBuffer());
+      const pic = await window.PlumbBoard.readPackage(bytes);
+      const refs = pic.parts.map((p) => p.ref);
+      ok(pic.size.w > 20 && pic.size.h > 20 && !!pic.outline, 'a fab package gives the board its size and outline');
+      ok(['J1', 'J2', 'J3', 'J4', 'K1', 'K2'].every((r) => refs.includes(r)), 'a fab package gives its connectors and relays');
+      ok(pic.parts.every((p) => p.x >= -1 && p.y >= -1 && p.x + p.w <= pic.size.w + 1 && p.y + p.h <= pic.size.h + 1), 'every connector sits on the board');
+    }
+
     // The bench bridge's parser reads every corpus item as the page's does.
     await window.PlumbConformance(ok);
   } catch (e) {

@@ -15,7 +15,8 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
 - `assets/script-worker.js`: Pyodide (Python) for `script` steps, loaded from jsDelivr inside the Worker.
 - `assets/store.js`: benches in this browser, the Signoff EE board list, sync with `plumb_data`, and the dry run.
 - `assets/vendor/`: `model.js`, `github.js`, `localstore.js`, and `auth.js` from Signoff EE; `assets/suite.css`
-  is EE's `styles.css`. All by `python tools/sync_vendor.py` (`--check` to test), Fabcheck's script, so Plumb
+  is EE's `styles.css`; `assets/vendor/fab-{util,gerber,classify,ipc356,assembly}.js` are Fabcheck's parsers (for
+  the Panel's board picture). All by `python tools/sync_vendor.py` (`--check` to test), Fabcheck's script, so Plumb
   follows Fabcheck (Chris, 2026-11-24: Fabcheck's plumbing to EE is the tested one; Pincheck is still in
   development). People, invitations, and the sidebar foot load from the hub (`../signoff/assets/`).
 - `tools/stamp_version.py`: writes `assets/version.js` (`PLUMB.VERSION`); an open page reloads itself when the
@@ -23,7 +24,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
 - `tests/test.html`: sync tests against `tests/fake-github.js` (copied from Fabcheck), and the conformance check
   against the bridge's parser (`tests/conformance.js`, `corpus.json`, `python.json`), with the app contract's
   examples and target round trip. Serve the tools folder (preview `signoff-suite-alt`, port 8774); the page title
-  becomes PASS, FAIL, or ERROR. 37 tests. It loads
+  becomes PASS, FAIL, or ERROR. 49 tests (the Panel's parser and lint, and reading Fabcheck's demo package, among them). It loads
   `assets/app.js` with `tests/no-ui.js` first (`PLUMB_NO_UI`), so only `PLUMB.lang` (the parser) comes up.
 - `bridge/`: **the bench bridge** (2026-11-24, Chris: the bridge runs the tests; nothing installed by hand, no VISA).
   `python bridge/run.py` sets up `bridge/.venv` (websockets, pyserial, pinned in `requirements.txt`) and serves the
@@ -52,7 +53,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   favs, drawer, tab, and pfw.
 - **CAN targets: WebUSB in the page** (Chris, 2026-12-09: "Yes, WebUSB in the page"; the bridge's CAN came back later only as the fallback where the browser has no WebUSB, "Yes, that fallback"). An
   `interface usb gsusb …` target is read and commanded by the page itself (`assets/gsusb.js`, `assets/canlink.js`,
-  `docs/can-targets.md`; tests `tests/canlink.html`, 28), ported from the local fork beside this repo (branch
+  `docs/can-targets.md`; tests `tests/canlink.html`, 29), ported from the local fork beside this repo (branch
   `can/gsusb-target`, never pushed; delete it once Chris says so). A point names a frame and a field
   (`"can 0x123 pb 3 enum OFF|ON"`, `pb 9.3[2]`, `when 9.2=1`, `×D`, `÷D`, `invalid N`); `when` points are registered at
   Connect (`link.prime`) and hold their page between frames. Frames in the first 50 ms after the start are dropped
@@ -69,6 +70,26 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   packet change goes into the schema, both sides, and the examples. Launch links `plumb-app://start/<id>`
   (`bridge/run.py install-launcher`): installed on Chris's PC 2026-12-08. Open: the page connecting to apps
   other than the bridge, and a text form for `confirm` and `stop` outside CAN wires.
+- **The Panel tab** (2026-12-14, Chris: "I don't want to have to load a file"; his answers: On and Off send at once
+  while Arm sending is on, no question each press; Clear is its own step). `assets/panel.js` (`window.PlumbPanel`:
+  `parse`, `lint`, `layout`, `mount`) draws the open bench's linked Signoff EE board to scale with each load's
+  readings and an On/Off button over its connector, bus readings on input connectors, status pills, All off, and one
+  prepare button. Its text is the bench's own field `bench.panel` (separate from the targets and tests, so neither
+  parser, the conformance corpus, the contract, nor the bridge sees it); the syntax is at the top of `panel.js`.
+  `{n}`, `{n-1}`, `{n+7}` templates; a prepare step is a command step with `if POINT == A|B` and `until … within N s`
+  guards, since the step language has no `if`. Readings go through `liveRead`, commands through `sendCommand`, so a
+  CAN target keeps its fence; the head draws each CAN target's card row (`canRow`, handlers shared with the Bench tab
+  by `bindCan`; `canBox` updates every copy). Each load's controls go above its connector, else below, left, or
+  right, wherever they cover no other load (`place`, redone on resize). The board picture is `assets/boardpic.js`
+  (`window.PlumbBoard`): the linked review's latest tagged revision's fab package (else its latest stored Fabcheck
+  run), found through EE's working copy in this browser or by searching the data and `review-ee-*` repos, parts
+  joined and SHA-256 checked, read by `assets/unzip.js` (the page's CSP forbids a CDN) and Fabcheck's parsers:
+  outline, unplated holes over 1.5 mm, and connector and relay boxes from the netlist's pads (Loom's `boards.js`
+  rules). Kept in localStorage `plumb.v1.boardpic` by board id and reused while the package's sha256 is the same;
+  Redraw the board reads it again. In the demo, `pdemo7` and `pdemo11` read Fabcheck's made-up packages. The demo
+  bench's panel switches the Main PCBA's two relays. The lab (`lab/board-panel.*`) stays as it was.
+- **CAN seq per echo frame** (2026-12-14): the link keeps the last seq sent for each echo frame, so a board answering
+  commands on two frames (say a controller's and one of its subsystems') has each counted on its own; the bridge's fallback too.
 - `docs/generator-suite.md`: the survey of a real pytest acceptance suite against Plumb, the plan, and Chris's
   decisions. The real mapping (client names) is private: `C:/Dovetail/scratch/plumb-generator/mapping.md`.
 
@@ -79,7 +100,8 @@ Chris, 2026-11-24: a Plumb project is its own thing, stored on GitHub, associate
 project; the page head links the board in Signoff EE (`?project=<id>`).
 
 - **File:** `plumb_data/projects/<id>.json`, `{ schema: 1, id, meta: { name, project, board: { id, name } | null,
-  deleted, updatedAt, updatedBy }, bench: { defs, script }, summary }`. `bench` is the truth; `summary`
+  deleted, updatedAt, updatedBy }, bench: { defs, script, panel? }, summary }` (`panel`, the Panel tab's text, only
+  when a bench has one). `bench` is the truth; `summary`
   (`tool: 'plumb'`, counts, board) is derived at write and not kept in the browser.
 - **Browser:** localStorage `plumb.v1.projects`, `bases`, `cache`, `lastSync`; UI prefs `plumb.v1.ui.*`. The demo
   uses `plumb.demo.*` and never syncs. Text-sized documents, so no IndexedDB yet.
