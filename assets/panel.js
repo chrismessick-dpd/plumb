@@ -17,6 +17,9 @@
        turn on MAIN.load_on {n-1}         command steps, as in a test
        turn off MAIN.load_off {n-1}
        clear MAIN.clear_fault {n-1}
+       at boot MAIN.boot{n}               an At boot box: on when this reads on (a saved setting)
+       boot on MAIN.set_boot {n} 1        what ticking it sends; boot off what unticking sends
+       boot off MAIN.set_boot {n} 0
      bus 48V at J4 MAIN.bus48           a reading on an input connector
      status Mode MAIN.mode              a reading in the head
      all off MAIN.stop                  All off's step (else every load's turn off)
@@ -32,8 +35,8 @@
   const TICK = 200;     // ms between readings while the tab shows
 
   // ── The language ──
-  const LOAD_KEYS = { volts: 'volts', amps: 'amps', 'is on': 'on', tripped: 'fault', warning: 'warn' };
-  const LOAD_CMDS = { 'turn on': 'turnOn', 'turn off': 'turnOff', clear: 'clear' };
+  const LOAD_KEYS = { volts: 'volts', amps: 'amps', 'is on': 'on', tripped: 'fault', warning: 'warn', 'at boot': 'boot' };
+  const LOAD_CMDS = { 'turn on': 'turnOn', 'turn off': 'turnOff', clear: 'clear', 'boot on': 'bootOn', 'boot off': 'bootOff' };
   const POINT = /^[A-Z][A-Z0-9_]*\.[A-Za-z_][\w{}+-]*$/;
 
   function fill(text, n) {
@@ -77,7 +80,7 @@
         if (!block) { err(n, 'An indented line belongs under a load or prepare line'); return; }
         if (block.kind === 'load') {
           const key = Object.keys(LOAD_KEYS).concat(Object.keys(LOAD_CMDS)).sort((a, b) => b.length - a.length).find((k) => t === k || t.startsWith(k + ' '));
-          if (!key) { err(n, 'Can\'t read this load line (volts, amps, is on, tripped, warning, turn on, turn off, or clear)'); return; }
+          if (!key) { err(n, 'Can\'t read this load line (volts, amps, is on, tripped, warning, turn on, turn off, clear, at boot, boot on, or boot off)'); return; }
           const v = t.slice(key.length).trim();
           if (!v) { err(n, key + ' needs a point or a command'); return; }
           if (LOAD_KEYS[key] && !POINT.test(v)) { err(n, key + ' takes a point, TARGET.name'); return; }
@@ -126,8 +129,9 @@
     spec.loads.forEach((l) => {
       const w = 'Load ' + l.n;
       conn(l.at, w);
-      ['volts', 'amps', 'on', 'fault', 'warn'].forEach((k) => { if (l[k]) pt(l[k], w); });
-      ['turnOn', 'turnOff', 'clear'].forEach((k) => { if (l[k]) step(l[k], w); });
+      ['volts', 'amps', 'on', 'fault', 'warn', 'boot'].forEach((k) => { if (l[k]) pt(l[k], w); });
+      ['turnOn', 'turnOff', 'clear', 'bootOn', 'bootOff'].forEach((k) => { if (l[k]) step(l[k], w); });
+      if ((l.boot || l.bootOn || l.bootOff) && !(l.boot && l.bootOn && l.bootOff)) out.push(w + ': an At boot box needs at boot, boot on, and boot off');
       if (!l.turnOn || !l.turnOff) out.push(w + ': needs turn on and turn off');
       if (!l.on) out.push(w + ': needs is on, the point that says it\'s on');
     });
@@ -206,6 +210,9 @@
       else if (a === 'redraw') loadBoard(true);
       else if (a === 'start') { setText(starter()); P.editing = true; drawEditor(); }
     });
+    root.addEventListener('change', (e) => {
+      const b = e.target.closest('[data-pn-boot]'); if (b) setBoot(+b.dataset.pnBoot, b.checked);
+    });
     let saveT = 0;
     $('#pn-text').addEventListener('input', (e) => {
       P.text = e.target.value; reparse(); drawAll();
@@ -220,7 +227,7 @@
       P.spec = parse(P.text);
       P.lay = P.pic ? layout(P.pic, P.spec) : null;
       const keep = P.st; P.st = {};
-      P.spec.loads.forEach((l) => { P.st[l.n] = keep[l.n] || { on: false, fault: false, warn: false, v: null, i: null, pending: false, hist: [] }; });
+      P.spec.loads.forEach((l) => { P.st[l.n] = keep[l.n] || { on: false, fault: false, warn: false, boot: null, bootPending: false, v: null, i: null, pending: false, hist: [] }; });
     }
     function starter() {
       const conns = P.pic ? P.pic.parts.map((p) => p.ref) : [];
@@ -293,7 +300,9 @@
         h += '<div class="pn-load" data-load="' + l.n + '" style="visibility:hidden;width:' + (l.width / W * 100) + '%">' +
           (tele ? '<div class="pn-tele">' + (l.volts ? '<div class="pn-v" data-v></div>' : '') + (l.amps ? '<div class="pn-i" data-i></div>' : '') +
             (l.amps ? '<svg class="pn-spark" viewBox="0 0 ' + HIST + ' 14" preserveAspectRatio="none"><path data-spark d=""/></svg>' : '') + '</div>' : '<div class="pn-tele pn-tele-flag" data-v></div>') +
-          '<button class="pn-btn" data-pn="toggle" data-n="' + l.n + '"></button></div>';
+          '<button class="pn-btn" data-pn="toggle" data-n="' + l.n + '"></button>' +
+          (l.boot ? '<label class="pn-boot" title="Load ' + l.n + ' turns on by itself at power-up (a saved setting; ticking it turns nothing on now)"><input type="checkbox" data-pn-boot="' + l.n + '"> At boot</label>' : '') +
+          '</div>';
       });
       P.lay.buses.forEach((b, k) => {
         if (b.inBar) return;
@@ -343,7 +352,7 @@
       const s = P.spec, set = new Set();
       if (!s) return [];
       const add = (x) => { if (x) set.add(String(x).split('.')[0]); };
-      s.loads.forEach((l) => ['volts', 'amps', 'on', 'fault', 'warn', 'turnOn', 'turnOff', 'clear'].forEach((k) => add(l[k])));
+      s.loads.forEach((l) => ['volts', 'amps', 'on', 'fault', 'warn', 'turnOn', 'turnOff', 'clear', 'boot', 'bootOn', 'bootOff'].forEach((k) => add(l[k])));
       s.buses.forEach((b) => add(b.point)); s.status.forEach((x) => add(x.point)); add(s.allOff);
       if (s.prepare) s.prepare.steps.forEach((x) => add(x.send));
       return [...set];
@@ -365,6 +374,12 @@
       btn.textContent = st.pending ? 'Wait…' : st.fault ? (l.clear ? 'Clear' : '✕') : st.on ? 'On' : 'Off';
       btn.setAttribute('aria-pressed', st.on ? 'true' : 'false');
       btn.title = st.fault ? (l.clear ? 'Load ' + l.n + ' tripped. Clear the fault (it stays off): ' + l.clear : 'Load ' + l.n + ' tripped, and the panel has no clear step') : 'Load ' + l.n + ': ' + (st.on ? l.turnOff : l.turnOn);
+      const box = el.querySelector('[data-pn-boot]');
+      if (box) {
+        box.disabled = st.bootPending;
+        box.indeterminate = st.boot == null && !st.bootPending;  // no reading yet
+        if (!st.bootPending && st.boot != null) box.checked = st.boot;
+      }
       const sp = el.querySelector('[data-spark]');
       if (sp) {
         const pts = st.hist.filter((x) => x != null), max = Math.max(0.05, ...pts) * 1.2;
@@ -384,6 +399,7 @@
         st.v = l.volts ? (typeof rd(l.volts) === 'number' ? rd(l.volts) : null) : null;
         st.i = l.amps ? (typeof rd(l.amps) === 'number' ? rd(l.amps) : null) : null;
         st.on = on != null && truthy(on); st.fault = f != null && truthy(f); st.warn = w != null && truthy(w);
+        if (l.boot) { const b = rd(l.boot); st.boot = b == null ? null : truthy(b); }
         st.hist.push(st.i); if (st.hist.length > HIST) st.hist.shift();
       });
       if (P.lay) {
@@ -417,6 +433,15 @@
       st.pending = true; P.lay && P.lay.loads.forEach(paintLoad);
       await send(line, 'Load ' + n);
       st.pending = false; tick();
+    }
+    async function setBoot(n, want) {
+      const l = P.spec.loads.find((x) => x.n === n), st = P.st[n];
+      if (!l || !st || st.bootPending) return;
+      const line = want ? l.bootOn : l.bootOff;
+      if (!line) { ctx.toast('Load ' + n + ': the panel has no boot ' + (want ? 'on' : 'off') + ' step'); return; }
+      st.bootPending = true; P.lay && P.lay.loads.forEach(paintLoad);
+      if (await send(line, 'Load ' + n + ' at boot')) ctx.toast('Load ' + n + (want ? ' will turn on at power-up' : ' stays off at power-up'));
+      st.bootPending = false; tick();  // the box follows the reading, so a refused setting springs back
     }
     async function allOff() {
       if (P.spec.allOff) { if (await send(P.spec.allOff, 'All off')) ctx.toast('All off sent'); tick(); return; }

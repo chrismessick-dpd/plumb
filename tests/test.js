@@ -130,6 +130,10 @@
       const defs = { targets: { MAIN: { telemetry: { load1_on: {}, mode: {} }, commands: {} } } };
       const issues = PP.lint(PP.parse('load 1 at J9\n  is on MAIN.load1_on\n  turn on MAIN.go\n  turn off MAIN.go\nstatus Mode MAIN.mood'), defs, { parts: [{ ref: 'J1' }] }, (l) => (/^MAIN\.go$/.test(l) ? 'MAIN has no command go' : ''));
       ok(issues.some((x) => /no connector J9/.test(x)) && issues.some((x) => /no command go/.test(x)) && issues.some((x) => /no point mood/.test(x)), 'panel lint names missing connectors, commands, and points');
+      const boot = PP.parse('load 1..2 at J{n}\n  is on MAIN.on{n}\n  turn on MAIN.go {n}\n  turn off MAIN.stop {n}\n  at boot MAIN.boot{n}\n  boot on MAIN.set_boot {n} 1\n  boot off MAIN.set_boot {n} 0');
+      ok(!boot.errors.length && boot.loads[1].boot === 'MAIN.boot2' && boot.loads[1].bootOn === 'MAIN.set_boot 2 1' && boot.loads[0].bootOff === 'MAIN.set_boot 1 0', 'panel At boot reads its point and its two steps');
+      const half = PP.lint(PP.parse('load 1 at J1\n  is on MAIN.load1_on\n  turn on MAIN.go\n  turn off MAIN.go\n  at boot MAIN.load1_on'), defs, null, () => '');
+      ok(half.some((x) => /At boot box needs/.test(x)), 'panel lint wants boot on and boot off with at boot');
       ok(PP.truthy('closed') && PP.truthy(1) && !PP.truthy('open') && !PP.truthy(0) && PP.matches('run', ['RUN']) && PP.matches(3, ['3']), 'panel readings: on words and case-insensitive matches');
       const lay = PP.layout({ parts: [{ ref: 'J4', x: 0, y: 0, w: 10, h: 5 }, { ref: 'P6', x: 50, y: 50, w: 6, h: 4 }, { ref: 'J5', x: 20, y: 0, w: 4, h: 4 }] }, PP.parse('hide J5\nmove P6 below J4 gap 2 mm'));
       const p6 = lay.parts.find((p) => p.ref === 'P6');
