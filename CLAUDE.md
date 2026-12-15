@@ -24,7 +24,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
 - `tests/test.html`: sync tests against `tests/fake-github.js` (copied from Fabcheck), and the conformance check
   against the bridge's parser (`tests/conformance.js`, `corpus.json`, `python.json`), with the app contract's
   examples and target round trip. Serve the tools folder (preview `signoff-suite-alt`, port 8774); the page title
-  becomes PASS, FAIL, or ERROR. 49 tests (the Panel's parser and lint, and reading Fabcheck's demo package, among them). It loads
+  becomes PASS, FAIL, or ERROR. 56 tests (the Panel's parser and lint, and reading Fabcheck's demo package, among them). It loads
   `assets/app.js` with `tests/no-ui.js` first (`PLUMB_NO_UI`), so only `PLUMB.lang` (the parser) comes up.
 - `bridge/`: **the bench bridge** (2026-11-24, Chris: the bridge runs the tests; nothing installed by hand, no VISA).
   `python bridge/run.py` sets up `bridge/.venv` (websockets, pyserial, pinned in `requirements.txt`) and serves the
@@ -85,8 +85,11 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   run), found through EE's working copy in this browser or by searching the data and `review-ee-*` repos, parts
   joined and SHA-256 checked, read by `assets/unzip.js` (the page's CSP forbids a CDN) and Fabcheck's parsers:
   outline, unplated holes over 1.5 mm, and connector and relay boxes from the netlist's pads (Loom's `boards.js`
-  rules). Kept in localStorage `plumb.v1.boardpic` by board id and reused while the package's sha256 is the same;
-  Redraw the board reads it again. In the demo, `pdemo7` and `pdemo11` read Fabcheck's made-up packages. The demo
+  rules). The drawing (a few kilobytes) is kept **with the bench** (`bench.boardPic`, Chris 2026-12-14: "pre-generate
+  the board image, I don't want it reading the board data every time"): the first draw saves it there (`savePic`, an
+  edit that syncs), and an open with a drawing of its own board reads nothing at all (`PlumbPanel.storedPic`).
+  Redraw the board reads the package again and replaces it; changing the bench's board drops it. localStorage
+  `plumb.v1.boardpic` (by board id and package sha256) is still kept as the browser's own copy. In the demo, `pdemo7` and `pdemo11` read Fabcheck's made-up packages. The demo
   bench's panel switches the Main PCBA's two relays. The lab (`lab/board-panel.*`) stays as it was.
 - **CAN seq per echo frame** (2026-12-14): the link keeps the last seq sent for each echo frame, so a board answering
   commands on two frames (say a controller's and one of its subsystems') has each counted on its own; the bridge's fallback too.
@@ -100,8 +103,8 @@ Chris, 2026-11-24: a Plumb project is its own thing, stored on GitHub, associate
 project; the page head links the board in Signoff EE (`?project=<id>`).
 
 - **File:** `plumb_data/projects/<id>.json`, `{ schema: 1, id, meta: { name, project, board: { id, name } | null,
-  deleted, updatedAt, updatedBy }, bench: { defs, script, panel? }, summary }` (`panel`, the Panel tab's text, only
-  when a bench has one). `bench` is the truth; `summary`
+  deleted, updatedAt, updatedBy }, bench: { defs, script, panel?, boardPic? }, summary }` (`panel`, the Panel tab's
+  text, and `boardPic`, its board drawing, only when a bench has them). `bench` is the truth; `summary`
   (`tool: 'plumb'`, counts, board) is derived at write and not kept in the browser.
 - **Browser:** localStorage `plumb.v1.projects`, `bases`, `cache`, `lastSync`; UI prefs `plumb.v1.ui.*`. The demo
   uses `plumb.demo.*` and never syncs. Text-sized documents, so no IndexedDB yet.

@@ -197,7 +197,7 @@
       '<div class="pn-empty" id="pn-empty" hidden></div>' +
       '<div class="pn-editor" id="pn-editor" hidden><textarea id="pn-text" spellcheck="false" aria-label="Panel text"></textarea><ul class="pn-lint" id="pn-lint"></ul></div>' +
       '<div class="pn-foot"><span class="tb-dim" id="pn-note"></span><span class="pn-grow"></span>' +
-        '<button class="btn btn-plain" data-pn="redraw" id="pn-redraw" title="Read the board\'s fab package from Signoff EE again">Redraw the board</button></div>';
+        '<button class="btn btn-plain" data-pn="redraw" id="pn-redraw" title="Read the board\'s fab package from Signoff EE again and keep the new drawing with the bench">Redraw the board</button></div>';
     const $ = (s) => root.querySelector(s);
 
     root.addEventListener('click', (e) => {
@@ -247,6 +247,7 @@
         const pic = await PlumbBoard.get(b, { demo: ctx.demo, fresh, progress: (m) => { if (!P.pic) { P.busy = m; drawAll(); } } });
         if (P.board !== b) return;
         P.pic = pic; P.busy = ''; reparse(); drawAll();
+        if (ctx.savePic) ctx.savePic(pic);   // kept with the bench, so the next open reads nothing
         if (fresh) ctx.toast('Board redrawn from ' + pic.source);
       } catch (e) {
         if (P.board !== b) return;
@@ -270,7 +271,7 @@
       empty.innerHTML = msg; empty.hidden = !msg;
       if (showBoard) { drawBoard(); drawOverlay(); }
       drawEditor(); drawHead();
-      $('#pn-note').textContent = P.pic ? P.board.name + ' · ' + P.pic.source + (ctx.demo ? ' (made up)' : '') + ' · drawn from its outline, netlist, and pick-and-place' : '';
+      $('#pn-note').textContent = P.pic ? P.board.name + ' · ' + P.pic.source + (ctx.demo ? ' (made up)' : '') + ' · drawn once from its outline, netlist, and pick-and-place, and kept with the bench' : '';
       $('#pn-redraw').hidden = !P.board || ctx.demo;
     }
     function drawBoard() {
@@ -468,12 +469,16 @@
 
     return {
       // A bench opened, or its panel or board changed.
-      open(text, board) {
+      // `stored` is the drawing kept with the bench (bench.boardPic): used as it is, with nothing read, when it's of
+      // this board.
+      open(text, board, stored) {
         const boardChanged = JSON.stringify(board || null) !== JSON.stringify(P.board || null);
         P.text = text || ''; P.board = board || null;
-        if (boardChanged) { P.pic = null; P.st = {}; }
+        const own = PlumbPanel.storedPic(stored, P.board);
+        if (boardChanged) { P.pic = own; P.st = {}; }
+        else if (own && P.pic !== own && (!P.pic || P.pic.sha256 !== own.sha256)) P.pic = own;
         reparse(); drawAll();
-        if (boardChanged) loadBoard(false);
+        if (boardChanged && !own) loadBoard(false);
       },
       show() { clearInterval(P.timer); P.timer = setInterval(tick, TICK); drawHead(); tick(); if (P.pic && P.lay) place(); },
       hide() { clearInterval(P.timer); P.timer = 0; },
@@ -482,5 +487,12 @@
     };
   }
 
-  window.PlumbPanel = { parse, lint, layout, fill, truthy, matches, mount };
+  // A bench's stored drawing, if it's a drawing of `board` that this code can draw; else null.
+  function storedPic(pic, board) {
+    if (!pic || !board || typeof pic !== 'object' || !pic.board || pic.board.id !== board.id) return null;
+    if (!pic.size || !Array.isArray(pic.parts) || !Array.isArray(pic.holes)) return null;
+    return pic;
+  }
+
+  window.PlumbPanel = { parse, lint, layout, fill, truthy, matches, mount, storedPic };
 })();

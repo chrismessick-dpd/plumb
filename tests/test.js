@@ -72,6 +72,25 @@
     const r4 = await sync(gh);
     ok(files(gh).length === 3 && r4.pushed === 1, 'the conflict copy reaches GitHub on the next sync', JSON.stringify(files(gh)));
 
+    // The Panel's board drawing is kept with the bench and syncs, so another browser reads no package.
+    {
+      const pic = { v: 1, board: { id: 'pdemo7', name: 'Main PCBA' }, sha256: 'ab', source: 'test', size: { w: 40, h: 30 }, outline: null, holes: [], parts: [{ ref: 'J1', x: 1, y: 1, w: 4, h: 2, pins: 2 }] };
+      ST.setNamespace(A); await tick();
+      const wp = ST.get(p1.id);
+      ST.update(wp.id, { boardPic: pic });
+      ok(ST.edited(wp.id) && ST.get(wp.id).bench.boardPic.sha256 === 'ab', 'a board drawing is a bench edit');
+      const stamp = ST.get(wp.id).meta.updatedAt;
+      ST.update(wp.id, { boardPic: JSON.parse(JSON.stringify(pic)) });
+      ok(ST.get(wp.id).meta.updatedAt === stamp, 'the same drawing again changes nothing');
+      await sync(gh);
+      ok(fileJson(gh, 'projects/' + wp.id + '.json').bench.boardPic.parts[0].ref === 'J1', 'the drawing reaches GitHub with the bench');
+      ST.setNamespace(B); await sync(gh);
+      ok(ST.get(wp.id).bench.boardPic.size.w === 40, 'another browser gets the drawing with the bench');
+      const PP = window.PlumbPanel;
+      ok(PP.storedPic(pic, { id: 'pdemo7' }) === pic && !PP.storedPic(pic, { id: 'pdemo11' }) && !PP.storedPic({ board: { id: 'pdemo7' } }, { id: 'pdemo7' }), 'a stored drawing is used only for its own board, and only whole');
+      ST.setNamespace(A); await sync(gh);
+    }
+
     // Deleting syncs as a tombstone.
     ST.remove(p2.id);
     await sync(gh);

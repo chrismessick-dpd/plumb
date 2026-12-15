@@ -2672,7 +2672,7 @@ suite Main PCBA
     closeTarget();
     renderHead(); renderSide();
     if (!$('[data-pane="bench"]').hidden) { renderTargets(); tickBench(); }
-    if (PANEL) PANEL.open(p.bench.panel || '', p.meta.board || null);
+    if (PANEL) PANEL.open(p.bench.panel || '', p.meta.board || null, p.bench.boardPic || null);
   }
   function boardLink(b) {
     if (!b) return '<span class="tb-dim">No Signoff EE board</span>';
@@ -2778,7 +2778,9 @@ suite Main PCBA
       const bo = bid ? (known.concat(boards).find((x) => x.id === bid) || null) : null;
       const board = bo ? { id: bo.id, name: bo.name } : null;
       const project = card.querySelector('#bs-project').value.trim();
-      if (p) { ST.update(p.id, { name, project, board }); if (PANEL && CUR === p.id) PANEL.open(ST.get(p.id).bench.panel || '', board); }
+      // A drawing of another board goes with the old link.
+      const pic = p && p.bench.boardPic;
+      if (p) { ST.update(p.id, Object.assign({ name, project, board }, pic && (!board || pic.board.id !== board.id) ? { boardPic: null } : {})); if (PANEL && CUR === p.id) PANEL.open(ST.get(p.id).bench.panel || '', board, ST.get(p.id).bench.boardPic || null); }
       else { const n = ST.create({ name, project, board, defs: NEW_DEFS, script: newScript(name) }); closeSheet(); openProject(n.id); renderSyncPill(); return; }
       closeSheet(); renderHead(); renderSide(); renderSyncPill();
     };
@@ -2793,7 +2795,7 @@ suite Main PCBA
       try { doc = JSON.parse(await f.text()); } catch (e) { toast('Not a bench file: ' + e.message); return; }
       const b = doc && doc.bench, m = (doc && doc.meta) || {};
       if (!b || typeof b.defs !== 'string' || typeof b.script !== 'string') { toast('Not a bench file: it needs bench.defs and bench.script'); return; }
-      const n = ST.create({ name: m.name || f.name.replace(/\.json$/i, ''), project: m.project || '', board: m.board || null, defs: b.defs, script: b.script, panel: typeof b.panel === 'string' ? b.panel : '' });
+      const n = ST.create({ name: m.name || f.name.replace(/\.json$/i, ''), project: m.project || '', board: m.board || null, defs: b.defs, script: b.script, panel: typeof b.panel === 'string' ? b.panel : '', boardPic: b.boardPic && typeof b.boardPic === 'object' ? b.boardPic : null });
       closeSheet(); openProject(n.id); renderSyncPill();
       toast('Made ' + (m.name || 'the bench') + ' from ' + f.name + '; it stays in this browser until you Sync');
     };
@@ -3144,6 +3146,12 @@ suite Main PCBA
       toast,
       lint: (spec, pic) => PlumbPanel.lint(spec, S.defs, pic, panelCmdCheck),
       save: (text) => { if (!CUR || !ST.get(CUR)) return; ST.update(CUR, { panel: text }); renderSyncPill(); },
+      // A drawing made from the board's fab package goes into the bench, so it syncs and the next open reads nothing.
+      savePic: (pic) => {
+        const p = CUR && ST.get(CUR);
+        if (!p || !pic || !p.meta.board || pic.board.id !== p.meta.board.id) return;
+        ST.update(CUR, { boardPic: pic }); renderSyncPill();
+      },
       // The head's connection controls: a CAN target's own card row; the rest say where their readings come from.
       connRows: (names) => names.map((n) => {
         const t = S.defs.targets[n];

@@ -6,7 +6,11 @@
 // file per project, shaped like a Signoff review so the engine's GitHubStore syncs it:
 //
 //   projects/<id>.json   { schema: 1, id, meta: { name, project, board: { id, name } | null, deleted,
-//                          updatedAt, updatedBy }, bench: { defs, script, panel? }, summary: { … derived … } }
+//                          updatedAt, updatedBy }, bench: { defs, script, panel?, boardPic? }, summary: { … derived … } }
+//
+// `boardPic` is the Panel's drawing of the linked board (assets/boardpic.js: outline, holes, and connector pads in
+// millimeters, a few kilobytes), made once from the board's fab package and kept with the bench, so opening the Panel
+// reads nothing from Signoff EE. Redraw the board makes it again.
 //
 // `bench` is the truth; `summary` is derived whenever the file is written. Merging is whole-document and three-way,
 // as Loom's systems (loom/assets/store.js): each project's stamp (meta.updatedAt|updatedBy) as of the last sync is
@@ -48,6 +52,7 @@
   function create(o) {
     const p = { schema: 1, id: o.id || uid(), meta: { name: o.name || 'New bench', project: o.project || '', board: o.board || null }, bench: { defs: o.defs || '', script: o.script || '' } };
     if (o.panel) p.bench.panel = o.panel;   // the Panel tab's text (assets/panel.js), only when there is one
+    if (o.boardPic) p.bench.boardPic = o.boardPic;   // the Panel's drawing of the board, only when there is one
     stamp(p); projects[p.id] = p; save();
     return p;
   }
@@ -60,6 +65,10 @@
       if (JSON.stringify(p.meta[k] == null ? null : p.meta[k]) !== JSON.stringify(patch[k] == null ? null : patch[k])) { p.meta[k] = patch[k]; changed = true; }
     });
     ['defs', 'script', 'panel'].forEach(k => { if (k in patch && (p.bench[k] || '') !== (patch[k] || '')) { p.bench[k] = patch[k]; changed = true; } });
+    if ('boardPic' in patch && JSON.stringify(p.bench.boardPic || null) !== JSON.stringify(patch.boardPic || null)) {
+      if (patch.boardPic) p.bench.boardPic = patch.boardPic; else delete p.bench.boardPic;
+      changed = true;
+    }
     if (changed) { stamp(p); save(); }
     return p;
   }
