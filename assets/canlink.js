@@ -20,8 +20,8 @@
          reads the raw value N as no reading.
      command NAME params "can ID pb F=V … [echo ID seq F result F enum A|B ok B [cause F enum …]] [confirm] [stop]"
          Fields to encode: F=V unsigned, Fs=V zigzag sint32, F=#seq the next sequence number. With an echo the
-         board answers on frame ID: #seq is one more than the seq it last published (or than the last one sent
-         answered on that frame, if that's higher), and the command waits up to 1 s for the frame whose seq field is the one sent, then
+         board answers on frame ID: #seq is one more than the seq it last published there (the board's count always
+         wins, so a restart or a dropped command never leaves us ahead of it), and the command waits up to 1 s for the frame whose seq field is the one sent, then
          returns the result's name when it's the ok one and fails with the result and cause otherwise.
            confirm   the operator says yes before every send (onConfirm)
            stop      sent even when sending isn't armed, and never asks: the way to make the board safe
@@ -352,7 +352,7 @@
         });
         this.timing = await this.ch.open(cfg.nominal, cfg.data);
         this.frames.clear(); this.held.clear(); this.total = 0; this.overflows = 0; this.bus = null;
-        this.armed = false; this.sent = 0; this.lastSend = null;
+        this.armed = false; this.sent = 0; this.lastSend = null; this.seq = 0; this.seqs.clear();
         this.state = 'live';
       } catch (e) {
         this.state = 'off';
@@ -411,8 +411,10 @@
     }
     get canSend() { return !!(this.cfg && this.cfg.send); }
 
-    // The seq a command carries: one past the board's (from its echo frame) or the last we sent answered on that
-    // frame, whichever is higher.
+    // The seq a command carries: one past the board's, from its echo frame. The board's own count always wins: a
+    // board that restarted, or one that dropped a command without an echo (a supervisor refuses a seq that isn't
+    // one past its mechanism's), counts from what it publishes, never from what we sent. Only with no fresh echo
+    // frame (a stop, which may go unanswered) does the last seq we sent on that frame stand in.
     nextSeq(echo) {
       let pub = null;
       const e = echo && this.frames.get(echo.id);
@@ -420,7 +422,8 @@
         const f = this._decoded(e), v = f && f.get(echo.seq);
         if (f) pub = v && v.wt === 0 ? v.lo : 0;
       }
-      return { seq: (Math.max(pub || 0, this.seqs.get(echo ? echo.id : -1) || 0) % SEQ_MAX) + 1, known: pub !== null };
+      const base = pub !== null ? pub : (this.seqs.get(echo ? echo.id : -1) || 0);
+      return { seq: (base % SEQ_MAX) + 1, known: pub !== null };
     }
 
     stats() {

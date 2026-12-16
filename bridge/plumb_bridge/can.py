@@ -896,7 +896,10 @@ class CanTarget:
                     if f is not None:
                         v = f.get(echo['seq'])
                         pub = v[1] if v and v[0] == 0 else 0
-        return (max(pub or 0, self.seqs.get(echo['id'] if echo else -1, 0)) % SEQ_MAX) + 1, pub is not None
+        # The board's own count always wins (a restart, or a command it dropped without an echo); the last seq sent
+        # on that frame stands in only with no fresh echo frame, as for a stop.
+        base = pub if pub is not None else self.seqs.get(echo['id'] if echo else -1, 0)
+        return (base % SEQ_MAX) + 1, pub is not None
 
     def confirm_text(self, wire):
         """The frames a confirm command would send, for the operator's question; None when it doesn't ask."""

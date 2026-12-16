@@ -296,6 +296,18 @@
     eq([st.seq, sup.seq], [8, 4]);
     await l.disconnect();
   });
+  test('the board\'s count wins: after a restart, or a command it dropped unanswered, the next seq is one past its own', async () => {
+    const { a, l, st } = await board('gsusb send=on', { seq: 6 });
+    l.arm(true);
+    eq(await l.send(go(4)), 'DONE · seq 7');
+    st.seq = 1; a.push(0x123, pb([[1, 1]])); await tick();       // the board restarts: it publishes seq 1 again
+    eq(await l.send(go(4)), 'DONE · seq 2', 'not 8');
+    const inner = a.onSend; a.onSend = () => {};                    // a gatekeeper drops the next command, no echo
+    await rejects(l.send(go(4)), /no frame 0x123 echoed seq 3 within 1 s/);
+    a.onSend = inner;
+    eq(await l.send(go(4)), 'DONE · seq 3', 'the dropped seq is used again, not 4');
+    await l.disconnect();
+  });
   test('the first refusal stops the frames after it', async () => {
     const { a, l } = await board();
     l.arm(true);

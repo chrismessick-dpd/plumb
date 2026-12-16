@@ -93,6 +93,10 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   bench's panel switches the Main PCBA's two relays. The lab (`lab/board-panel.*`) stays as it was.
 - **CAN seq per echo frame** (2026-12-14): the link keeps the last seq sent for each echo frame, so a board answering
   commands on two frames (say a controller's and one of its subsystems') has each counted on its own; the bridge's fallback too.
+  **The board's count wins** (2026-12-15): `#seq` is one past the seq the echo frame publishes, never past what was sent,
+  which stands in only with no fresh echo frame (a stop). A supervisor that admits only seq = its mechanism's + 1 drops
+  anything else unanswered, so taking the higher of the two left a page stuck ahead of a board that had restarted;
+  Connect also forgets the old seqs.
 - `docs/generator-suite.md`: the survey of a real pytest acceptance suite against Plumb, the plan, and Chris's
   decisions. The real mapping (client names) is private: `C:/Dovetail/scratch/plumb-generator/mapping.md`.
 
