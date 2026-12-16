@@ -366,11 +366,12 @@
       el.classList.toggle('off', !st.on && !st.fault);
       el.classList.toggle('fault', st.fault);
       el.classList.toggle('pending', st.pending);
-      const num = (v, u) => (v == null ? '—<span class="pn-unit">' + u + '</span>' : fmt(v, 2) + '<span class="pn-unit">' + u + '</span>');
+      // Volts to 2 places, amps to 3 (a load's draw is tens of milliamps).
+      const num = (v, u, d) => (v == null ? '—<span class="pn-unit">' + u + '</span>' : fmt(v, d) + '<span class="pn-unit">' + u + '</span>');
       const warn = st.warn ? ' <span class="pn-warn" title="Fault input seen">▲</span>' : '';
       const vEl = el.querySelector('[data-v]'), iEl = el.querySelector('[data-i]');
-      if (vEl) vEl.innerHTML = st.fault ? '<span class="pn-flag" title="Tripped: latched off">✕ Trip</span>' : l.volts ? num(st.v, 'V') + warn : (st.on ? 'On' : 'Off') + warn;
-      if (iEl) iEl.innerHTML = num(st.i, 'A');
+      if (vEl) vEl.innerHTML = st.fault ? '<span class="pn-flag" title="Tripped: latched off">✕ Trip</span>' : l.volts ? num(st.v, 'V', 2) + warn : (st.on ? 'On' : 'Off') + warn;
+      if (iEl) iEl.innerHTML = num(st.i, 'A', 3);
       const btn = el.querySelector('.pn-btn');
       btn.textContent = st.pending ? 'Wait…' : st.fault ? (l.clear ? 'Clear' : '✕') : st.on ? 'On' : 'Off';
       btn.setAttribute('aria-pressed', st.on ? 'true' : 'false');
@@ -459,7 +460,13 @@
       P.preparing = true; drawHead();
       try {
         for (const s of pr.steps) {
-          if (s.onlyIf) { const v = rd(s.onlyIf.point); if (v == null || !matches(v, s.onlyIf.is)) continue; }
+          // A guard that can't be read yet (a board still in its boot window publishes nothing) stops the prepare: skipping
+          // the step would leave the board short of where the button says it is.
+          if (s.onlyIf) {
+            const v = rd(s.onlyIf.point);
+            if (v == null) { ctx.toast(pr.label + ': ' + s.onlyIf.point + ' has no reading yet, so nothing more was sent. Try again in a moment.'); return; }
+            if (!matches(v, s.onlyIf.is)) continue;
+          }
           if (!(await send(s.send, pr.label))) return;
           if (s.until && !(await waitFor(s.until, s.ms))) { ctx.toast(pr.label + ': ' + s.until.point + ' didn’t read ' + s.until.is.join(' or ') + ' within ' + (s.ms / 1000) + ' s'); return; }
         }
