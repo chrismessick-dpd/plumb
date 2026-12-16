@@ -302,13 +302,55 @@
   const nameAt = (names, v) => (names && names[v] && names[v] !== '-' ? names[v] : String(v));
   const SEQ_MAX = 0xFFFF; // the boards keep a 16-bit seq
 
-  /* ---------- Links: one adapter channel per target ---------- */
+  /* ---------- Links: a target's view of an adapter channel ----------
+     Several targets may share one adapter channel: boards on one CAN network, reached through any one adapter on
+     it. The channel is a port, opened by the first target that connects to it and closed when the last one leaves;
+     every frame goes to every target on it. Each target keeps its own fences (Connect, Arm sending, a stop) and its
+     own seq counts. A target joins an open port only when it picks that very adapter: the serial on its interface
+     line, the only adapter attached, or the one chosen at Connect. */
 
   const links = {};
+  const ports = []; // { device, channel, nominal, data, ch, timing, links: Set }
   let onChange = () => {}; // (link, why): why is 'send' or 'arm' when only the card's CAN row changed
   // Asked before every confirm command; resolves true to send. With no hook set, nothing is confirmed.
   let confirmHook = async () => false;
   const ECHO_MS = 1000;
+
+  // One adapter, however it was found: the same object, or the same USB ids and serial (a chooser may hand back a
+  // fresh object for a device already open).
+  const sameDevice = (a, b) => a === b || !!(a && b && a.serialNumber && a.serialNumber === b.serialNumber && a.vendorId === b.vendorId && a.productId === b.productId);
+  const portOf = (device, channel) => ports.find((p) => sameDevice(p.device, device) && p.channel === channel);
+  function closePort(p) { const i = ports.indexOf(p); if (i >= 0) ports.splice(i, 1); }
+  async function openPort(device, cfg) {
+    const p = { device, channel: cfg.channel, nominal: cfg.nominal, data: cfg.data, ch: null, timing: null, links: new Set() };
+    p.ch = new G.Channel(device, cfg.channel, {
+      frame: (f) => p.links.forEach((l) => l._frame(f)),
+      overflow: () => p.links.forEach((l) => { l.overflows++; }),
+      error: (cls, data, text) => p.links.forEach((l) => { l.bus = text; l.busAt = now(); onChange(l); }),
+      closed: (why) => { closePort(p); p.links.forEach((l) => l._lost(why || 'The adapter left USB')); p.links.clear(); }
+    });
+    ports.push(p);
+    // A second target connecting while this one opens waits on the same opening.
+    p.ready = p.ch.open(cfg.nominal, cfg.data).then((t) => { p.timing = t; return p; }, async (e) => {
+      closePort(p); try { await p.ch.close(); } catch (x) { /* already gone */ } throw e;
+    });
+    return p.ready;
+  }
+  async function joinPort(device, cfg) {
+    const p = portOf(device, cfg.channel);
+    if (!p) {
+      // A Channel claims the whole device and reads its one bulk-in endpoint, so two channels of one adapter can't be
+      // open at once yet: targets share a channel, not an adapter.
+      const busy = ports.find((x) => sameDevice(x.device, device));
+      if (busy) throw new Error('That adapter’s channel ' + busy.channel + ' is open for ' + (Array.from(busy.links).map((l) => l.name).join(', ') || 'another target') + '; two channels of one adapter at once aren’t supported yet');
+      return openPort(device, cfg);
+    }
+    if (p.nominal !== cfg.nominal || p.data !== cfg.data) {
+      const other = Array.from(p.links).map((l) => l.name).join(', ') || 'another target';
+      throw new Error('That adapter channel is open at ' + p.nominal + '/' + p.data + ' bit/s for ' + other + '; this interface line asks for ' + cfg.nominal + '/' + cfg.data);
+    }
+    return p.ready;
+  }
 
   class Link {
     constructor(name) {
@@ -333,6 +375,7 @@
       this.ch = null;
       this.cfg = null;
       this.device = null;
+      this.port = null;  // the adapter channel this target is on (see ports)
       this._win = []; // frame times for the rate
     }
     get live() { return this.state === 'live'; }
@@ -342,32 +385,40 @@
       this.err = null;
       this.state = 'connecting'; onChange(this);
       try {
+        if (this.port) await this._leave();
         if (!device) device = await pickDevice(cfg);
         this.device = device;
-        this.ch = new G.Channel(device, cfg.channel, {
-          frame: (f) => this._frame(f),
-          overflow: () => { this.overflows++; },
-          error: (cls, data, text) => { this.bus = text; this.busAt = now(); onChange(this); },
-          closed: (why) => { this.state = 'lost'; this.err = why; this.ch = null; this._drop(why || 'The adapter left USB'); onChange(this); }
-        });
-        this.timing = await this.ch.open(cfg.nominal, cfg.data);
-        this.frames.clear(); this.held.clear(); this.total = 0; this.overflows = 0; this.bus = null;
+        const p = await joinPort(device, cfg);
+        this.frames.clear(); this.held.clear(); this.total = 0; this.overflows = 0; this.bus = null; this._win = [];
         this.armed = false; this.sent = 0; this.lastSend = null; this.seq = 0; this.seqs.clear();
+        this.port = p; this.ch = p.ch; this.timing = p.timing;
+        p.links.add(this);
         this.state = 'live';
       } catch (e) {
         this.state = 'off';
         this.err = e.name === 'NotFoundError' ? null : e.message; // NotFoundError: the chooser was cancelled
-        try { if (this.ch) await this.ch.close(); } catch (x) { /* already gone */ }
-        this.ch = null;
+        this.port = null; this.ch = null;
       }
       onChange(this);
     }
 
     async disconnect() {
-      const ch = this.ch; this.ch = null;
       this.state = 'off'; this._drop('Disconnected'); onChange(this);
-      if (ch) await ch.close();
+      await this._leave();
     }
+
+    // Off the port; the adapter channel closes when its last target leaves.
+    async _leave() {
+      const p = this.port; this.port = null; this.ch = null;
+      if (!p) return;
+      p.links.delete(this);
+      if (!p.links.size) { closePort(p); try { await p.ch.close(); } catch (x) { /* already gone */ } }
+    }
+
+    _lost(why) { this.state = 'lost'; this.err = why; this.port = null; this.ch = null; this._drop(why); onChange(this); }
+
+    // Other targets on this link's adapter channel (several boards on one CAN network).
+    get sharing() { return this.port ? Array.from(this.port.links).filter((l) => l !== this).map((l) => l.name) : []; }
 
     _frame(f) {
       const id = f.id;
@@ -531,7 +582,8 @@
 
   if (typeof navigator !== 'undefined' && navigator.usb) {
     navigator.usb.addEventListener('disconnect', (e) => {
-      Object.values(links).forEach((l) => { if (l.device === e.device && l.state !== 'off') { l.state = 'lost'; l.err = 'The adapter left USB'; l.ch = null; onChange(l); } });
+      ports.filter((p) => sameDevice(p.device, e.device)).forEach(closePort);
+      Object.values(links).forEach((l) => { if (sameDevice(l.device, e.device) && l.state !== 'off') l._lost('The adapter left USB'); });
     });
   }
 
@@ -553,7 +605,7 @@
   function query(text) { let q = qcache.get(text); if (!q) { q = compileQuery(text); qcache.set(text, q); } return q; }
 
   root.PlumbCan = {
-    parseIface, isCanIface, compileQuery, query, compileCommand, compileCommands, encodeCommand, pbFields, pbPadded, pbValue, pbMatches, lintDefs, link, links, hex,
+    parseIface, isCanIface, compileQuery, query, compileCommand, compileCommands, encodeCommand, pbFields, pbPadded, pbValue, pbMatches, lintDefs, link, links, ports, hex,
     onChange(fn) { onChange = fn; }, onConfirm(fn) { confirmHook = fn; }, Link, DecodeError
   };
 })(typeof window !== 'undefined' ? window : globalThis);

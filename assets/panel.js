@@ -26,6 +26,8 @@
      prepare Enter Maintenance          a button running the steps under it, each as a command step with guards:
        MAIN.maintenance until MAIN.mode == MAINTENANCE within 2 s
        MAIN.clear if MAIN.state == ABORTED until MAIN.state == STOPPED within 3 s
+     nodes NODE_A NODE_B NODE_C         several boards of one design (say on one CAN network): a picker in the head,
+                                        and {t} in any line is the picked target (volts {t}.vload{n})
 */
 (function () {
   'use strict';
@@ -57,8 +59,20 @@
     return { send: rest.trim(), onlyIf, until, ms };
   }
 
-  function parse(text) {
-    const out = { hide: [], moves: [], labels: {}, loads: [], buses: [], status: [], allOff: null, prepare: null, errors: [] };
+  // node: the picked target of a `nodes` line (else its first); {t} in every line becomes it before anything is read.
+  function parse(text, node) {
+    const out = { hide: [], moves: [], labels: {}, loads: [], buses: [], status: [], allOff: null, prepare: null, errors: [], nodes: [], node: null };
+    const nl = /^\s*nodes\s+(.+?)\s*(?:#.*)?$/m.exec(String(text || ''));
+    if (nl) {
+      out.nodes = nl[1].split(/[\s,]+/).filter(Boolean);
+      const bad = out.nodes.filter((x) => !/^[A-Z][A-Z0-9_]*$/.test(x));
+      if (bad.length) out.errors.push({ line: 0, msg: 'nodes lists targets (NAME in capitals): ' + bad.join(', ') });
+      out.node = out.nodes.indexOf(node) >= 0 ? node : out.nodes[0];
+    }
+    if (/\{t\}/.test(String(text || ''))) {
+      if (out.node) text = String(text).replace(/\{t\}/g, out.node);
+      else out.errors.push({ line: 0, msg: '{t} stands for the picked node: add a nodes line naming the targets' });
+    }
     let block = null;            // { kind: 'load', from, to, at, keys } or { kind: 'prepare' }
     const err = (n, msg) => out.errors.push({ line: n, msg });
     const finish = () => {
@@ -106,6 +120,7 @@
       } else if ((m = /^status\s+(.+?)\s+(\S+)$/.exec(t)) && POINT.test(m[2])) out.status.push({ label: m[1], point: m[2] });
       else if ((m = /^all off\s+(.+)$/.exec(t))) out.allOff = m[1];
       else if ((m = /^prepare\s+(.+)$/.exec(t))) { out.prepare = { label: m[1], steps: [] }; block = { kind: 'prepare' }; }
+      else if (/^nodes\s+/.test(t)) { /* read above */ }
       else err(n, 'Can\'t read this line');
     });
     finish();
@@ -184,10 +199,10 @@
   // ctx: { root, read(ref) (throws when there's no reading), send(line) -> Promise, toast(msg), connRows() -> html,
   //        connBind(el), save(text), demo }
   function mount(ctx) {
-    const P = { ctx, text: '', spec: null, pic: null, board: null, lay: null, st: {}, timer: 0, editing: false, preparing: false, busy: '', note: '', err: '' };
+    const P = { ctx, text: '', node: null, spec: null, pic: null, board: null, lay: null, st: {}, timer: 0, editing: false, preparing: false, busy: '', note: '', err: '' };
     const root = ctx.root;
     root.innerHTML =
-      '<div class="pn-head"><div class="pn-status" id="pn-status"></div><div class="pn-actions">' +
+      '<div class="pn-head"><div class="seg pn-nodes" id="pn-nodes" role="group" aria-label="Node" hidden></div><div class="pn-status" id="pn-status"></div><div class="pn-actions">' +
         '<span class="pn-conns" id="pn-conn"></span>' +
         '<button class="btn" data-pn="prepare" id="pn-prepare" hidden></button>' +
         '<button class="btn" data-pn="all-off" id="pn-alloff" title="Turn every load off. A stop command sends even when sending isn\'t armed">All off</button>' +
@@ -209,6 +224,7 @@
       else if (a === 'edit') { P.editing = !P.editing; drawEditor(); }
       else if (a === 'redraw') loadBoard(true);
       else if (a === 'start') { setText(starter()); P.editing = true; drawEditor(); }
+      else if (a === 'node') pickNode(b.dataset.node);
     });
     root.addEventListener('change', (e) => {
       const b = e.target.closest('[data-pn-boot]'); if (b) setBoot(+b.dataset.pnBoot, b.checked);
@@ -223,8 +239,22 @@
     if (window.ResizeObserver) new ResizeObserver(() => { const w = $('#pn-stage').clientWidth; if (w && w !== lastW && P.pic && P.lay) { lastW = w; place(); } }).observe($('#pn-stage'));
 
     function setText(t) { P.text = t; $('#pn-text').value = t; reparse(); drawAll(); ctx.save(t); }
+    // The node picker: the choice is kept per list of nodes, so each network bench remembers its own.
+    const NODE_KEY = 'plumb.v1.ui.panelNode';
+    function savedNode(nodes) { try { return (JSON.parse(localStorage.getItem(NODE_KEY) || '{}'))[nodes.join(' ')] || null; } catch (e) { return null; } }
+    function pickNode(x) {
+      if (!P.spec || P.spec.nodes.indexOf(x) < 0 || x === P.spec.node) return;
+      const busy = P.preparing || Object.values(P.st).some((st) => st.pending || st.bootPending);
+      if (busy) { ctx.toast('Wait for ' + P.spec.node + '’s command to finish before switching'); return; }
+      P.node = x;
+      try { const m = JSON.parse(localStorage.getItem(NODE_KEY) || '{}'); m[P.spec.nodes.join(' ')] = x; localStorage.setItem(NODE_KEY, JSON.stringify(m)); } catch (e) { /* private mode */ }
+      P.st = {}; reparse(); drawAll();
+    }
     function reparse() {
-      P.spec = parse(P.text);
+      const ns = parse(P.text).nodes;
+      if (ns.length && ns.indexOf(P.node) < 0) P.node = savedNode(ns);
+      P.spec = parse(P.text, P.node);
+      P.node = P.spec.node;
       P.lay = P.pic ? layout(P.pic, P.spec) : null;
       const keep = P.st; P.st = {};
       P.spec.loads.forEach((l) => { P.st[l.n] = keep[l.n] || { on: false, fault: false, warn: false, boot: null, bootPending: false, v: null, i: null, pending: false, hist: [] }; });
@@ -344,7 +374,9 @@
       $('#pn-lint').innerHTML = issues.length ? issues.map((x) => '<li>▲ ' + esc(x) + '</li>').join('') : '<li class="ok">✓ Every point, command, and connector is the bench’s</li>';
     }
     function drawHead() {
-      const pr = P.spec && P.spec.prepare;
+      const pr = P.spec && P.spec.prepare, ns = (P.spec && P.spec.nodes) || [];
+      const nb = $('#pn-nodes'); nb.hidden = ns.length < 2;
+      nb.innerHTML = ns.length < 2 ? '' : ns.map((x) => '<button class="pn-node' + (x === P.spec.node ? ' on' : '') + '" data-pn="node" data-node="' + esc(x) + '" aria-pressed="' + (x === P.spec.node) + '" title="Show ' + esc(x) + ' on the board">' + esc(x) + '</button>').join('');
       const b = $('#pn-prepare'); b.hidden = !pr; if (pr) { b.textContent = P.preparing ? pr.label + '…' : pr.label; b.disabled = P.preparing; }
       $('#pn-alloff').hidden = !(P.spec && P.spec.loads.length);
       $('#pn-conn').innerHTML = ctx.connRows(usedTargets());

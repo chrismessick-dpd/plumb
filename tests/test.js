@@ -153,6 +153,11 @@
       ok(!boot.errors.length && boot.loads[1].boot === 'MAIN.boot2' && boot.loads[1].bootOn === 'MAIN.set_boot 2 1' && boot.loads[0].bootOff === 'MAIN.set_boot 1 0', 'panel At boot reads its point and its two steps');
       const half = PP.lint(PP.parse('load 1 at J1\n  is on MAIN.load1_on\n  turn on MAIN.go\n  turn off MAIN.go\n  at boot MAIN.load1_on'), defs, null, () => '');
       ok(half.some((x) => /At boot box needs/.test(x)), 'panel lint wants boot on and boot off with at boot');
+      const net = 'nodes NODE_A NODE_B  # two boards on one network\nstatus State {t}.state\nload 1..2 at J{n}\n  is on {t}.on{n}\n  turn on {t}.go {n}\n  turn off {t}.halt {n}';
+      const na = PP.parse(net), nb = PP.parse(net, 'NODE_B'), nx = PP.parse(net, 'NODE_Z');
+      ok(!na.errors.length && na.nodes.join() === 'NODE_A,NODE_B' && na.node === 'NODE_A' && na.status[0].point === 'NODE_A.state' && na.loads[1].turnOn === 'NODE_A.go 2', 'panel nodes: {t} is the first node by default');
+      ok(nb.node === 'NODE_B' && nb.loads[0].on === 'NODE_B.on1' && nb.loads[1].turnOff === 'NODE_B.halt 2' && nx.node === 'NODE_A', 'panel nodes: {t} is the picked node, and an unknown pick falls back to the first');
+      ok(PP.parse('status State {t}.state').errors.some((e) => /add a nodes line/.test(e.msg)) && PP.parse('nodes NODE_A bad').errors.some((e) => /bad/.test(e.msg)), 'panel nodes: {t} without a nodes line, and a name that isn’t a target, are errors');
       ok(PP.truthy('closed') && PP.truthy(1) && !PP.truthy('open') && !PP.truthy(0) && PP.matches('run', ['RUN']) && PP.matches(3, ['3']), 'panel readings: on words and case-insensitive matches');
       const lay = PP.layout({ parts: [{ ref: 'J4', x: 0, y: 0, w: 10, h: 5 }, { ref: 'P6', x: 50, y: 50, w: 6, h: 4 }, { ref: 'J5', x: 20, y: 0, w: 4, h: 4 }] }, PP.parse('hide J5\nmove P6 below J4 gap 2 mm'));
       const p6 = lay.parts.find((p) => p.ref === 'P6');

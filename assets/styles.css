@@ -510,6 +510,9 @@ body.tb-resizing { cursor: col-resize; user-select: none; }
 .pn { max-width: 1240px; }
 .pn-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .pn-status { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.pn-nodes[hidden] { display: none; }
+.pn-nodes .pn-node { font-size: 12.5px; padding: 4px 10px; font-variant-numeric: tabular-nums; }
+.pn-nodes .pn-node.on { font-weight: 700; }
 .pn-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
   background: var(--bg-sunk); border: 1px solid var(--hair); color: var(--text-2); white-space: nowrap; font-size: 12.5px; }
 .pn-pill b { color: var(--text); font-weight: 600; }

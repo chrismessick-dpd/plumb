@@ -335,6 +335,73 @@
     await l.disconnect();
   });
 
+  /* ---- several targets on one adapter channel (boards on one CAN network) ---- */
+
+  const opens = (a) => a.controls.filter((c) => c.request === G.BREQ.MODE && c.dir === 'out').length;
+  test('two targets on one adapter: one open, every frame to both, the channel closes with the last', async () => {
+    const a = new F.Adapter(), x = new C.Link('NODE_A'), y = new C.Link('NODE_B');
+    await Promise.all([x.connect(C.parseIface(iface('gsusb')), a), y.connect(C.parseIface(iface('gsusb')), a)]);
+    eq([x.state, y.state], ['live', 'live']);
+    eq(C.ports.length, 1, 'one port');
+    eq(opens(a), 2, 'one reset and one start, not two of each');
+    eq([x.sharing, y.sharing], [['NODE_B'], ['NODE_A']]);
+    a.push(0x0A1, pb([[1, 7]])); a.push(0x0A2, pb([[1, 8]])); await tick();
+    eq([x.read(C.query('can 0x0A1 pb 1')), y.read(C.query('can 0x0A2 pb 1'))], [7, 8]);
+    await x.disconnect();
+    eq([x.state, y.state, a.mode[0]], ['off', 'live', 'start'], 'the other stays on, the channel open');
+    a.push(0x0A2, pb([[1, 9]])); await tick();
+    eq(y.read(C.query('can 0x0A2 pb 1')), 9);
+    await y.disconnect();
+    eq([a.mode[0], C.ports.length], ['reset', 0]);
+  });
+  test('the same adapter found twice (a fresh object, same serial) is one port; another serial is another', async () => {
+    const a = new F.Adapter({ serial: 'SIM7' }), again = new F.Adapter({ serial: 'SIM7' }), other = new F.Adapter({ serial: 'SIM8' });
+    const x = new C.Link('NODE_A'), y = new C.Link('NODE_B'), z = new C.Link('NODE_C');
+    await x.connect(C.parseIface(iface('gsusb SIM7')), a);
+    await y.connect(C.parseIface(iface('gsusb SIM7')), again);
+    await z.connect(C.parseIface(iface('gsusb SIM8')), other);
+    eq([C.ports.length, x.sharing, z.sharing, opens(again)], [2, ['NODE_B'], [], 0]);
+    await x.disconnect(); await y.disconnect(); await z.disconnect();
+    eq(C.ports.length, 0);
+  });
+  test('a target joining an open channel must ask for its bit rates, and another channel is refused', async () => {
+    const a = new F.Adapter(), x = new C.Link('NODE_A'), y = new C.Link('NODE_B'), z = new C.Link('NODE_C');
+    await x.connect(C.parseIface(iface('gsusb')), a);
+    await y.connect(C.parseIface(iface('gsusb 500000/2000000')), a);
+    eq(y.state, 'off'); ok(/open at 1000000\/2000000 bit\/s for NODE_A/.test(y.err), y.err);
+    await z.connect(C.parseIface(iface('gsusb /1')), a);
+    eq(z.state, 'off'); ok(/channel 0 is open for NODE_A/.test(z.err), z.err);
+    eq(x.state, 'live');
+    await x.disconnect();
+  });
+  test('each target on a shared channel keeps its own arming and seq', async () => {
+    const a = new F.Adapter(), x = new C.Link('NODE_A'), y = new C.Link('NODE_B');
+    await x.connect(C.parseIface(iface('gsusb send=on')), a);
+    await y.connect(C.parseIface(iface('gsusb send=on')), a);
+    a.onSend = (f) => { if (f.id === 0x321) { const m = C.pbPadded(f.data); a.push(0x123, pb([[1, m.get(1).lo], [8, 1]])); } };
+    a.push(0x123, pb([[1, 4]])); await tick();
+    x.arm(true);
+    eq(x.armed && !y.armed, true);
+    await x.send(go(4));
+    eq(x.seq, 5);
+    eq(y.seq, 0, 'the other target sent nothing');
+    await rejects(y.send(go(4)), /isn’t armed/);
+    await x.disconnect(); await y.disconnect();
+  });
+  test('an adapter lost from USB drops every target on it, failing their waits', async () => {
+    const a = new F.Adapter(), x = new C.Link('NODE_A'), y = new C.Link('NODE_B');
+    await x.connect(C.parseIface(iface('gsusb send=on')), a);
+    await y.connect(C.parseIface(iface('gsusb send=on')), a);
+    a.push(0x123, pb([[1, 1]])); await tick();
+    x.arm(true); y.arm(true);
+    const px = x.send(go(4)), py = y.send(go(4)); // no answers: both wait for their echo
+    await tick();
+    const w = a.waiters; a.waiters = []; w.forEach((v) => v.reject(new Error('gone')));
+    await rejects(px, /gone/); await rejects(py, /gone/);
+    eq([x.state, y.state, C.ports.length], ['lost', 'lost', 0]);
+    ok(!x.armed && !y.armed, 'disarmed');
+  });
+
   async function run() {
     for (const t of queue) {
       try { await t.fn(); results.push({ name: t.name, ok: true }); } catch (e) { results.push({ name: t.name, ok: false, msg: e.message }); }

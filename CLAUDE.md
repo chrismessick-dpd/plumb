@@ -63,6 +63,11 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   `readRef`, and `sendCommand` route CAN targets to their link whether or not the bridge is connected; a run of only
   CAN tests stays in the page (`run`). New bench › From a file… makes a bench from a bench file. Never a client's ids
   or fields here: made-up ones only.
+  **Several targets share one adapter channel** (2026-12-15, Chris: boards on one CAN network through any one adapter):
+  the channel is a port (`ports` in `canlink.js`), opened by the first target and closed with the last; every frame
+  goes to every target; each keeps its own Connect, Arm sending, and seq counts; the card says "adapter shared with …".
+  A port is matched by the device object or its USB ids and serial. Two channels of one adapter at once are refused
+  (a `Channel` claims the whole device), and the bridge's CAN fallback doesn't share yet.
 - **The app contract** (2026-12-08, Chris: JSON throughout, text stays the editing view; the bridge the first app
   and the CAN fallback where WebUSB is missing; targets stored as text, JSON built on send). `docs/app-contract.md`,
   `contract/plumb-app.schema.json`, `contract/examples.json`, `assets/contract.js` and `bridge/plumb_bridge/contract.py`
@@ -90,7 +95,8 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   edit that syncs), and an open with a drawing of its own board reads nothing at all (`PlumbPanel.storedPic`).
   Redraw the board reads the package again and replaces it; changing the bench's board drops it. localStorage
   `plumb.v1.boardpic` (by board id and package sha256) is still kept as the browser's own copy. In the demo, `pdemo7` and `pdemo11` read Fabcheck's made-up packages. The demo
-  bench's panel switches the Main PCBA's two relays. The lab (`lab/board-panel.*`) stays as it was.
+  bench's panel switches the Main PCBA's two relays. The lab (`lab/board-panel.*`) stays as it was. A `nodes A B C` line (2026-12-15) puts a picker in the head for several boards of one design; `{t}` in any line is the
+  picked target, kept per list in localStorage `plumb.v1.ui.panelNode`.
 - **CAN seq per echo frame** (2026-12-14): the link keeps the last seq sent for each echo frame, so a board answering
   commands on two frames (say a controller's and one of its subsystems') has each counted on its own; the bridge's fallback too.
   **The board's count wins** (2026-12-15): `#seq` is one past the seq the echo frame publishes, never past what was sent,

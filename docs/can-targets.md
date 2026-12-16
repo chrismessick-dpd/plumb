@@ -61,6 +61,24 @@ climbing.
 
 Only one program can hold an adapter at a time. If another tool has it, Connect fails, saying so.
 
+**Several targets on one adapter.** Boards on one CAN network can all be reached through any one adapter on it, so a
+bench may have a target per board, each on the same adapter and channel (the same serial, or the only adapter
+attached). The first target to connect opens the channel; the others join it, and it closes when the last one
+disconnects. Every frame goes to every target on the channel, and each reads only its own ids. Each keeps its own
+fences: its own Connect, its own Arm sending, and its own seq counts, so arming one board's card never arms another's.
+The card says "adapter shared with …" while others are on it. A target asking for other bit rates than the open
+channel's is refused, naming the targets on it. Two channels of one adapter at once aren't supported yet (each
+channel claims the whole adapter today). An example, two made-up nodes behind one adapter:
+
+```
+target NODE_A "Controller, node 1"
+  interface usb gsusb /0 1000000/2000000 send=on
+  telemetry state - "can 0x181 pb 2 enum IDLE|RUN|FAULT"
+target NODE_B "Controller, node 2"
+  interface usb gsusb /0 1000000/2000000 send=on
+  telemetry state - "can 0x182 pb 2 enum IDLE|RUN|FAULT"
+```
+
 **The first 50 ms after the start are dropped.** A bench board's candleLight adapter released frames heard after the
 previous close in a burst right after the next start (seen 2026-12-09: a heartbeat counter from the last session came
 first, so `count` and `age` lied for a moment). Frames in the first 50 ms after the start are dropped
@@ -170,6 +188,6 @@ Here `device` is anything with the WebUSB device methods; `tests/fake-gsusb.js` 
 - Cleanups that survive a closed tab: a command that switches something on stays on if the tab closes, unless the
   board times it out.
 - Tests that need both a CAN target and a bridge target in one run (see *Runs* above).
-- Several targets on one adapter (both channels, or several nodes behind one adapter): each target opens its own
-  adapter today.
+- Both channels of one adapter at once (several targets on one channel work: see *The interface line*), and
+  sharing in the bench bridge's CAN fallback, which still opens an adapter per target.
 - Stored traces of the raw frames.

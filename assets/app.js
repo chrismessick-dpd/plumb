@@ -1682,8 +1682,10 @@ suite Main PCBA
     if (!l.live) return l.err ? '✕ ' + l.err : (l.state === 'off' ? 'Connect picks the adapter (Chrome asks once)' : '');
     const st = l.stats(), tm = l.timing;
     const tq = (b) => 1 + b.prop_seg + b.phase_seg1 + b.phase_seg2;
+    const shared = l.sharing;
     return st.rate.toFixed(0) + ' frames/s · ' + st.ids + ' ids' + (st.overflows ? ' · ▲ ' + st.overflows + ' overflows' : '') + (st.bus ? ' · ✕ ' + st.bus : '') +
-      (tm ? ' · ' + trimNum(tm.fclk / 1e6) + ' MHz clock, ' + tq(tm.nominal) + ' / ' + tq(tm.data) + ' tq' : '');
+      (tm ? ' · ' + trimNum(tm.fclk / 1e6) + ' MHz clock, ' + tq(tm.nominal) + ' / ' + tq(tm.data) + ' tq' : '') +
+      (shared.length ? ' · adapter shared with ' + shared.join(', ') : '');
   }
   // A command marked stop: shown as its own button on the card, never disabled (a click that can't send says why).
   function canStops(t) {
