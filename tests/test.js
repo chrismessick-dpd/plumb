@@ -165,6 +165,36 @@
       ok(lay.parts.length === 2 && p6.x === 2 && p6.y === 7, 'panel layout hides and moves connectors');
     }
 
+    // The Sound tab's text (assets/sound.js): tunes, tone, length, volume, stop, keys, playing, status, prepare, lint.
+    {
+      const PS = window.PlumbSound;
+      const sd = PS.parse([
+        '# a buzzer', 'tune Power on MAIN.chime 1', 'tune Alarm MAIN.chime 2  # loud', 'tone MAIN.tone {hz}', 'length MAIN.tone_length {ms}',
+        'volume MAIN.volume {v} 0..500', 'stop MAIN.quiet', 'keys C6..C8', 'playing MAIN.chime_now', 'status State MAIN.state',
+        'prepare Power up', '  PSU.output on until MAIN.state == RUN within 6 s',
+      ].join('\n'));
+      ok(!sd.errors.length, 'a sound parses cleanly', JSON.stringify(sd.errors));
+      ok(sd.tunes.length === 2 && sd.tunes[0].label === 'Power on' && sd.tunes[0].send === 'MAIN.chime 1' && sd.tunes[1].n === 2, 'sound tunes keep their label, step, and number');
+      ok(sd.tone.send === 'MAIN.tone {hz}' && sd.length.send === 'MAIN.tone_length {ms}' && sd.volume.range.join() === '0,500' && sd.stop.send === 'MAIN.quiet', 'sound tone, length, volume range, and stop');
+      ok(sd.keys.lo === PS.noteMidi('C6') && sd.keys.hi === 108 && sd.playing === 'MAIN.chime_now' && sd.status[0].point === 'MAIN.state', 'sound keys, playing, and status');
+      ok(sd.prepare.steps[0].send === 'PSU.output on' && sd.prepare.steps[0].until.is[0] === 'RUN' && sd.prepare.steps[0].ms === 6000, 'sound prepare keeps its guard');
+      ok(PS.midiHz(69) === 440 && PS.midiHz(PS.noteMidi('C7')) === 2093 && PS.midiName(PS.noteMidi('F#6')) === 'F#6' && PS.noteMidi('Bb6') === PS.noteMidi('A#6'), 'note names and pitches');
+      const bad = PS.parse('tune MAIN.chime 1\ntone MAIN.tone 2000\nkeys C8..C6\n  MAIN.x\nwhistle');
+      ok(bad.errors.length === 5 && bad.errors.map((e) => e.line).join() === '1,2,3,4,5', 'sound errors name their lines', JSON.stringify(bad.errors));
+      const iss = PS.lint(PS.parse('tune Go MAIN.chime 1\ntone MAIN.beep {hz}'), (l) => (/^MAIN\.beep/.test(l) ? 'MAIN has no command beep' : ''));
+      ok(iss.some((x) => x.line === 2 && /no command beep/.test(x.msg)) && iss.some((x) => /No stop line/.test(x.msg)), 'sound lint names missing commands and a missing stop');
+      ok(PS.parse('tone MAIN.tone {hz}').keys.lo === PS.noteMidi('C6'), 'a tone without keys gets C6 to C8');
+      // The demo's sound reads against the demo's own targets with nothing missing.
+      const L = window.PLUMB.lang, dd = L.parseDefs(L.DEFAULT_DEFS);
+      const chk = (line) => { const st = L.parseStep(line); const t = dd.targets[st.target]; const c = t && t.commands[st.cmd]; return !c ? 'missing ' + line : st.args.length !== c.params.length ? 'count ' + line : ''; };
+      ok(!dd.errors.length && !PS.lint(PS.parse(L.DEFAULT_SOUND), chk).length, 'the demo sound names only the demo bench\'s commands', JSON.stringify(PS.lint(PS.parse(L.DEFAULT_SOUND), chk)));
+      const sp = ST.create({ name: 'Sound bench', sound: 'stop MAIN.quiet' });
+      ok(sp.bench.sound === 'stop MAIN.quiet', 'a bench keeps its sound text');
+      ST.update(sp.id, { sound: 'stop MAIN.hush' });
+      ok(ST.get(sp.id).bench.sound === 'stop MAIN.hush', 'a sound edit is a bench edit');
+      ST.remove(sp.id);
+    }
+
     // The board picture from a fab package (assets/boardpic.js): Fabcheck's made-up thermostat package.
     {
       const bytes = new Uint8Array(await (await fetch('../../pcb_dfm/demo/thermostat-main-pcba.zip')).arrayBuffer());

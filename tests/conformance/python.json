@@ -47,6 +47,28 @@
      },
      "MAIN": {
       "commands": {
+       "chime": {
+        "name": "chime",
+        "params": [
+         {
+          "kind": "range",
+          "name": "n",
+          "range": [
+           0.0,
+           3.0
+          ],
+          "unit": ""
+         }
+        ],
+        "returns": null,
+        "wire": "chime {n}"
+       },
+       "quiet": {
+        "name": "quiet",
+        "params": [],
+        "returns": null,
+        "wire": "quiet"
+       },
        "reboot": {
         "name": "reboot",
         "params": [],
@@ -92,6 +114,54 @@
         ],
         "returns": null,
         "wire": "setpoint {t}"
+       },
+       "tone": {
+        "name": "tone",
+        "params": [
+         {
+          "kind": "range",
+          "name": "hz",
+          "range": [
+           100.0,
+           10000.0
+          ],
+          "unit": "Hz"
+         }
+        ],
+        "returns": null,
+        "wire": "tone {hz}"
+       },
+       "tone_length": {
+        "name": "tone_length",
+        "params": [
+         {
+          "kind": "range",
+          "name": "ms",
+          "range": [
+           0.0,
+           10000.0
+          ],
+          "unit": "ms"
+         }
+        ],
+        "returns": null,
+        "wire": "tone_ms {ms}"
+       },
+       "volume": {
+        "name": "volume",
+        "params": [
+         {
+          "kind": "range",
+          "name": "v",
+          "range": [
+           0.0,
+           500.0
+          ],
+          "unit": ""
+         }
+        ],
+        "returns": null,
+        "wire": "volume {v}"
        }
       },
       "iface": {
@@ -110,9 +180,17 @@
        "rail_3v3",
        "temp",
        "relay1",
-       "relay2"
+       "relay2",
+       "chime_now"
       ],
       "telemetry": {
+       "chime_now": {
+        "name": "chime_now",
+        "query": "status?",
+        "red": null,
+        "unit": "",
+        "yellow": null
+       },
        "fw_version": {
         "name": "fw_version",
         "query": "version?",
@@ -3023,7 +3101,7 @@
   }
  ],
  "targetText": [
-  "target PSU \"Bench power supply\"\n  interface lan 192.168.1.40:5025 scpi\n  command output state=on|off \"OUTP {state}\"\n  command set_voltage v=0..30V \"VOLT {v}\"\n  command set_current_limit i=0..3A \"CURR {i}\"\n  telemetry voltage V \"MEAS:VOLT?\"\n  telemetry current A \"MEAS:CURR?\" yellow 0..0.4 red 0..0.5\n\ntarget SCOPE \"Oscilloscope\"\n  interface usb usbtmc 1AB1:04CE\n  command measure ch=1..4 what=vpp|freq|mean|duty \":MEAS:ITEM? {what},CHAN{ch}\" -> value\n  command autoscale \":AUT\"\n  telemetry ch1_vpp V \":MEAS:ITEM? VPP,CHAN1\" yellow 0..0.04 red 0..0.05\n  telemetry ch2_freq Hz \":MEAS:ITEM? FREQ,CHAN2\"\n\ntarget LOGIC \"Logic analyzer\"\n  interface usb sigrok fx2lafw\n  command arm proto=uart|i2c rate \"arm {proto} {rate}\"\n  command read \"read\" -> text\n\ntarget MAIN \"Main PCBA (board under test)\"\n  interface serial COM7 115200 line\n  command relay n=1..2 state=on|off \"relay {n} {state}\"\n  command set_point t=5..35°C \"setpoint {t}\"\n  command reboot \"reboot\"\n  telemetry state - \"status?\"\n  telemetry fw_version - \"version?\"\n  telemetry rail_3v3 V \"status?\" yellow 3.2..3.4 red 3.1..3.5\n  telemetry temp °C \"status?\" yellow 0..45 red 0..60\n  telemetry relay1 - \"status?\"\n  telemetry relay2 - \"status?\"\n",
+  "target PSU \"Bench power supply\"\n  interface lan 192.168.1.40:5025 scpi\n  command output state=on|off \"OUTP {state}\"\n  command set_voltage v=0..30V \"VOLT {v}\"\n  command set_current_limit i=0..3A \"CURR {i}\"\n  telemetry voltage V \"MEAS:VOLT?\"\n  telemetry current A \"MEAS:CURR?\" yellow 0..0.4 red 0..0.5\n\ntarget SCOPE \"Oscilloscope\"\n  interface usb usbtmc 1AB1:04CE\n  command measure ch=1..4 what=vpp|freq|mean|duty \":MEAS:ITEM? {what},CHAN{ch}\" -> value\n  command autoscale \":AUT\"\n  telemetry ch1_vpp V \":MEAS:ITEM? VPP,CHAN1\" yellow 0..0.04 red 0..0.05\n  telemetry ch2_freq Hz \":MEAS:ITEM? FREQ,CHAN2\"\n\ntarget LOGIC \"Logic analyzer\"\n  interface usb sigrok fx2lafw\n  command arm proto=uart|i2c rate \"arm {proto} {rate}\"\n  command read \"read\" -> text\n\ntarget MAIN \"Main PCBA (board under test)\"\n  interface serial COM7 115200 line\n  command relay n=1..2 state=on|off \"relay {n} {state}\"\n  command set_point t=5..35°C \"setpoint {t}\"\n  command reboot \"reboot\"\n  command chime n=0..3 \"chime {n}\"\n  command tone hz=100..10000Hz \"tone {hz}\"\n  command tone_length ms=0..10000ms \"tone_ms {ms}\"\n  command volume v=0..500 \"volume {v}\"\n  command quiet \"quiet\"\n  telemetry state - \"status?\"\n  telemetry fw_version - \"version?\"\n  telemetry rail_3v3 V \"status?\" yellow 3.2..3.4 red 3.1..3.5\n  telemetry temp °C \"status?\" yellow 0..45 red 0..60\n  telemetry relay1 - \"status?\"\n  telemetry relay2 - \"status?\"\n  telemetry chime_now - \"status?\"\n",
   "target PSU \"Supply\"\n  interface lan 10.0.0.7:5025 scpi\n  command output state=on|off \"OUTP {state}\"\n  command set_voltage v=0..30V \"VOLT {v}\"\n  command bad x \"X\"\n  command any a b=1.. \"A {a}\" -> value\n  telemetry voltage V \"MEAS:VOLT?\" yellow 0..25 red 0..28\n  telemetry current A \"MEAS:CURR?\"\n  telemetry nope V \"Q\"\n\ntarget DEV \"Device\"\n  interface serial socket://127.0.0.1:9001 json-crc16\n  command ping \"msg ping\" -> ack\n  telemetry state - \"field state\"\n  telemetry fault_A - \"bit faultFlags 5\"\n  telemetry temp °C \"field temp ÷10\"\n",
   "",
   "target X \"x\"\n"
@@ -3257,6 +3335,68 @@
       "params": [],
       "returns": null,
       "wire": "reboot"
+     },
+     {
+      "name": "chime",
+      "params": [
+       {
+        "max": 3.0,
+        "min": 0.0,
+        "name": "n",
+        "type": "number",
+        "unit": ""
+       }
+      ],
+      "returns": null,
+      "wire": "chime {n}"
+     },
+     {
+      "name": "tone",
+      "params": [
+       {
+        "max": 10000.0,
+        "min": 100.0,
+        "name": "hz",
+        "type": "number",
+        "unit": "Hz"
+       }
+      ],
+      "returns": null,
+      "wire": "tone {hz}"
+     },
+     {
+      "name": "tone_length",
+      "params": [
+       {
+        "max": 10000.0,
+        "min": 0.0,
+        "name": "ms",
+        "type": "number",
+        "unit": "ms"
+       }
+      ],
+      "returns": null,
+      "wire": "tone_ms {ms}"
+     },
+     {
+      "name": "volume",
+      "params": [
+       {
+        "max": 500.0,
+        "min": 0.0,
+        "name": "v",
+        "type": "number",
+        "unit": ""
+       }
+      ],
+      "returns": null,
+      "wire": "volume {v}"
+     },
+     {
+      "name": "quiet",
+      "params": [],
+      "returns": null,
+      "wire": "quiet"
      }
     ],
     "contract": 1,
@@ -3314,6 +3454,11 @@
      },
      {
       "name": "relay2",
+      "query": "status?",
+      "unit": ""
+     },
+     {
+      "name": "chime_now",
       "query": "status?",
       "unit": ""
      }

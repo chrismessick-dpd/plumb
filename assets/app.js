@@ -74,12 +74,18 @@ target MAIN "Main PCBA (board under test)"
   command relay n=1..2 state=on|off "relay {n} {state}"
   command set_point t=5..35°C "setpoint {t}"
   command reboot "reboot"
+  command chime n=0..3 "chime {n}"
+  command tone hz=100..10000Hz "tone {hz}"
+  command tone_length ms=0..10000ms "tone_ms {ms}"
+  command volume v=0..500 "volume {v}"
+  command quiet "quiet"
   telemetry state - "status?"
   telemetry fw_version - "version?"
   telemetry rail_3v3 V "status?" yellow 3.2..3.4 red 3.1..3.5
   telemetry temp °C "status?" yellow 0..45 red 0..60
   telemetry relay1 - "status?"
   telemetry relay2 - "status?"
+  telemetry chime_now - "status?"
 `;
 
   function parseRange(s) {
@@ -164,6 +170,24 @@ bus Supply at J1 PSU.voltage
 status State MAIN.state
 status 3V3 MAIN.rail_3v3
 status Board °C MAIN.temp
+prepare Power up
+  PSU.set_current_limit 500 mA
+  PSU.set_voltage 24 V
+  PSU.output on until MAIN.state == RUN within 6 s
+`;
+
+  // The demo bench's Sound tab (assets/sound.js): the Main PCBA's made-up buzzer.
+  const DEFAULT_SOUND = `# Smart Thermostat · Main PCBA buzzer (made-up demo)
+tune Power on MAIN.chime 1
+tune Alarm MAIN.chime 2
+tune Set point reached MAIN.chime 3
+tone MAIN.tone {hz}
+length MAIN.tone_length {ms}
+volume MAIN.volume {v} 0..500
+stop MAIN.quiet
+keys C6..C8
+playing MAIN.chime_now
+status State MAIN.state
 prepare Power up
   PSU.set_current_limit 500 mA
   PSU.set_voltage 24 V
@@ -432,7 +456,7 @@ suite Main PCBA
     attached: { PSU: true, SCOPE: true, LOGIC: true, MAIN: true },
     fault: 'none',
     psu: { on: false, v: 0, ilim: 3 },
-    main: { bootAt: null, relays: [false, false], setpoint: 20 },
+    main: { bootAt: null, relays: [false, false], setpoint: 20, chime: 0, chimeUntil: 0, toneMs: 300, volume: 100 },
     logic: null,
     powered() { return this.psu.on && this.psu.v >= (this.fault === 'brownout' ? 10 : 7.5); },
     bootTime() { return this.fault === 'slowboot' ? 6000 : 1200; },
@@ -442,7 +466,7 @@ suite Main PCBA
         this.main.bootAt = now();
         if (this.logic) this.logic.lines.push({ at: now() + 150, text: 'Acme Climate SmartTherm main 1.4.2' }, { at: now() + this.bootTime() - 200, text: 'rails ok 3V3=3.30' }, { at: now() + this.bootTime(), text: 'self-test OK' });
       }
-      if (!p) { this.main.bootAt = null; this.main.relays = [false, false]; }
+      if (!p) { this.main.bootAt = null; this.main.relays = [false, false]; if (this.main.chime) simQuiet(); this.main.chime = 0; }
     },
     state() {
       this.update();
@@ -475,6 +499,7 @@ suite Main PCBA
         if (item === 'rail_3v3') return 3.302 - this.relaysOn() * 0.009 + this.noise(0.004);
         if (item === 'temp') return 24 + Math.min(12, (now() - this.main.bootAt) / 1000 * 2.5) + this.relaysOn() * 1.5 + this.noise(0.2);
         if (item === 'relay1' || item === 'relay2') { const i = +item.slice(-1) - 1; return this.main.relays[i] && !(i === 1 && this.fault === 'relay2') ? 'closed' : 'open'; }
+        if (item === 'chime_now') return now() < this.main.chimeUntil ? this.main.chime : 0;
       }
       throw new Error(target + ' has no telemetry ' + item);
     },
@@ -509,12 +534,46 @@ suite Main PCBA
         if (cmd === 'relay') this.main.relays[vals.n - 1] = vals.state === 'on';
         if (cmd === 'set_point') this.main.setpoint = vals.t;
         if (cmd === 'reboot') this.main.bootAt = now();
+        if (cmd === 'tone_length') this.main.toneMs = vals.ms;
+        if (cmd === 'volume') { this.main.volume = vals.v; simVolume(vals.v); }
+        if (cmd === 'quiet') { this.main.chime = 0; this.main.chimeUntil = 0; simQuiet(); }
+        if (cmd === 'chime' || cmd === 'tone') {
+          const notes = cmd === 'tone' ? [[vals.hz, this.main.toneMs || 10000]] : SIM_CHIMES[vals.n] || [];
+          this.main.chime = cmd === 'tone' ? 255 : vals.n;
+          this.main.chimeUntil = now() + notes.reduce((a, x) => a + x[1], 0);
+          simPlay(notes, this.main.volume);
+        }
         return 'OK';
       }
       return 'OK';
     }
   };
   const LATENCY = { serial: 18, lan: 8, usb: 14 };
+  // The demo buzzer's chimes ([Hz, ms] each; 0 Hz rests), played through the computer's speaker so the demo is heard.
+  const SIM_CHIMES = {
+    1: [[2093, 90], [2637, 90], [3136, 90], [4186, 200]],
+    2: [[2800, 150], [0, 100], [2800, 150], [0, 100], [2800, 150], [0, 100], [2800, 150]],
+    3: [[3136, 120], [2637, 120], [2093, 240]],
+  };
+  const SND = { ctx: null, osc: null, gain: null };
+  function simVolume(v) { if (SND.gain) SND.gain.gain.value = Math.min(0.12, v / 500 * 0.12); }
+  function simQuiet() { if (SND.osc) { try { SND.osc.stop(); } catch (e) { /* stopped */ } SND.osc = null; } }
+  function simPlay(notes, vol) {
+    if (PLUMB_NO_SOUND()) return;
+    try {
+      SND.ctx = SND.ctx || new (window.AudioContext || window.webkitAudioContext)();
+      simQuiet();
+      const c = SND.ctx, o = c.createOscillator(), g = c.createGain();
+      o.type = 'square'; g.gain.value = 0; o.connect(g); g.connect(c.destination);
+      let t = c.currentTime + 0.01;
+      const level = Math.min(0.12, vol / 500 * 0.12);
+      notes.forEach(([hz, ms]) => { if (hz) { o.frequency.setValueAtTime(hz, t); g.gain.setValueAtTime(level, t); } else g.gain.setValueAtTime(0, t); t += ms / 1000; });
+      g.gain.setValueAtTime(0, t);
+      o.start(); o.stop(t + 0.02);
+      SND.osc = o; SND.gain = g;
+    } catch (e) { /* no audio here */ }
+  }
+  function PLUMB_NO_SOUND() { return !window.AudioContext && !window.webkitAudioContext; }
 
   /* ---------- App state ---------- */
 
@@ -2675,6 +2734,7 @@ suite Main PCBA
     renderHead(); renderSide();
     if (!$('[data-pane="bench"]').hidden) { renderTargets(); tickBench(); }
     if (PANEL) PANEL.open(p.bench.panel || '', p.meta.board || null, p.bench.boardPic || null);
+    if (SOUND) SOUND.open(p.bench.sound || '', p.id);
   }
   function boardLink(b) {
     if (!b) return '<span class="tb-dim">No Signoff EE board</span>';
@@ -2797,7 +2857,7 @@ suite Main PCBA
       try { doc = JSON.parse(await f.text()); } catch (e) { toast('Not a bench file: ' + e.message); return; }
       const b = doc && doc.bench, m = (doc && doc.meta) || {};
       if (!b || typeof b.defs !== 'string' || typeof b.script !== 'string') { toast('Not a bench file: it needs bench.defs and bench.script'); return; }
-      const n = ST.create({ name: m.name || f.name.replace(/\.json$/i, ''), project: m.project || '', board: m.board || null, defs: b.defs, script: b.script, panel: typeof b.panel === 'string' ? b.panel : '', boardPic: b.boardPic && typeof b.boardPic === 'object' ? b.boardPic : null });
+      const n = ST.create({ name: m.name || f.name.replace(/\.json$/i, ''), project: m.project || '', board: m.board || null, defs: b.defs, script: b.script, panel: typeof b.panel === 'string' ? b.panel : '', sound: typeof b.sound === 'string' ? b.sound : '', boardPic: b.boardPic && typeof b.boardPic === 'object' ? b.boardPic : null });
       closeSheet(); openProject(n.id); renderSyncPill();
       toast('Made ' + (m.name || 'the bench') + ' from ' + f.name + '; it stays in this browser until you Sync');
     };
@@ -2938,6 +2998,7 @@ suite Main PCBA
       if (b.dataset.tab === 'bench') { renderTargets(); tickBench(); } else closeTarget();
       if (b.dataset.tab === 'explore') renderExplorer();
       if (PANEL) { if (b.dataset.tab === 'panel') PANEL.show(); else PANEL.hide(); }
+      if (SOUND) { if (b.dataset.tab === 'sound') SOUND.show(); else SOUND.hide(); }
     });
     $('#theme-btn').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
     $('#sync-pill').addEventListener('click', openSync);
@@ -3124,7 +3185,7 @@ suite Main PCBA
     });
   }
 
-  PlumbCan.onChange((l, why) => { try { if (PANEL) PANEL.redrawHead(); if (why) { canBox(l.name); return; } renderTargets(); renderAttach(); renderExList(); renderRows(); } catch (e) { /* before the page is up */ } });
+  PlumbCan.onChange((l, why) => { try { if (PANEL) PANEL.redrawHead(); if (SOUND) SOUND.redrawHead(); if (why) { canBox(l.name); return; } renderTargets(); renderAttach(); renderExList(); renderRows(); } catch (e) { /* before the page is up */ } });
 
   /* ---------- The Panel tab (assets/panel.js, assets/boardpic.js) ---------- */
   let PANEL = null;
@@ -3169,6 +3230,34 @@ suite Main PCBA
     });
   }
 
+  // The Sound tab (assets/sound.js): a board's tunes, a keyboard of tones, loudness, and Stop, from the bench's own text.
+  let SOUND = null;
+  function mountSound() {
+    const root = $('#sd-root'); if (!root || !window.PlumbSound) return;
+
+    SOUND = PlumbSound.mount({
+      root, demo: DEMO,
+      read: (ref) => { const i = ref.indexOf('.'); return liveRead(ref.slice(0, i), ref.slice(i + 1)); },
+      send: (line) => sendCommand(line, null),
+      toast,
+      check: panelCmdCheck,
+      save: (text) => { if (!CUR || !ST.get(CUR)) return; ST.update(CUR, { sound: text }); renderSyncPill(); },
+      starter: () => '# The Sound tab. Each line names a command of the bench (TARGET.command), as in a test.\n' +
+        'tune Startup TARGET.play 1\ntone TARGET.tone {hz}\nlength TARGET.tone_length {ms}\nvolume TARGET.volume {v} 0..500\nstop TARGET.stop\nkeys C6..C8\n',
+      connRows: (names) => names.map((n) => {
+        const t = S.defs.targets[n];
+        if (!t) return '';
+        if (isCan(n)) return '<div class="tb-target pn-target" data-target="' + esc(n) + '"><span class="pn-tname">' + esc(n) + '</span>' + canRow(t) + '</div>';
+        if (isCanTarget(n) && canByBridge()) return '<div class="tb-target pn-target" data-target="' + esc(n) + '"><span class="pn-tname">' + esc(n) + '</span>' + brCanRow(t) + '</div>';
+        return '<span class="pn-pill">' + esc(n) + ' <b>' + (brLive() ? 'through the bridge' : 'simulated') + '</b></span>';
+      }).join(''),
+      connBind: (el) => {
+        bindCan(el);
+        el.addEventListener('change', (e) => { if (e.target.closest('[data-act="br-arm"]')) SOUND.redrawHead(); });
+      },
+    });
+  }
+
   function loadDefs() {
     S.defs = parseDefs(S.defsText);
     Object.keys(S.defs.targets).forEach((k) => { if (!(k in sim.attached)) sim.attached[k] = false; });
@@ -3187,8 +3276,12 @@ suite Main PCBA
       b.innerHTML = 'Demo: the made-up Smart Thermostat for Acme Climate. Benches here stay in this browser, and the bench is simulated. <a href="./">Leave the demo</a>';
       document.querySelectorAll('[data-demo-href]').forEach((a) => { a.href = a.getAttribute('href') + '?demo'; });
       // The demo bench: the thermostat's Main PCBA, linked to Signoff EE's demo board of the same name.
-      if (!ST.get(DEMO_ID)) ST.create({ id: DEMO_ID, name: 'Main PCBA bring-up', project: 'Smart Thermostat', board: { id: 'pdemo7', name: 'Main PCBA' }, defs: DEFAULT_DEFS, script: DEFAULT_SCRIPT, panel: DEFAULT_PANEL });
-      else if (ST.get(DEMO_ID).bench.panel == null) ST.update(DEMO_ID, { panel: DEFAULT_PANEL });
+      if (!ST.get(DEMO_ID)) ST.create({ id: DEMO_ID, name: 'Main PCBA bring-up', project: 'Smart Thermostat', board: { id: 'pdemo7', name: 'Main PCBA' }, defs: DEFAULT_DEFS, script: DEFAULT_SCRIPT, panel: DEFAULT_PANEL, sound: DEFAULT_SOUND });
+      else {
+        if (ST.get(DEMO_ID).bench.panel == null) ST.update(DEMO_ID, { panel: DEFAULT_PANEL });
+        // A demo bench from before the Sound tab: its buzzer's commands and sound text join it.
+        if (ST.get(DEMO_ID).bench.sound == null) ST.update(DEMO_ID, { sound: DEFAULT_SOUND, defs: /command chime/.test(ST.get(DEMO_ID).bench.defs) ? ST.get(DEMO_ID).bench.defs : DEFAULT_DEFS });
+      }
     }
     $('#version').textContent = 'Build ' + ((window.PLUMB || {}).VERSION || 'dev');
     setView(S.view);
@@ -3197,6 +3290,7 @@ suite Main PCBA
     S.loading = true; reparse(false); S.loading = false;
     bind();
     mountPanel();
+    mountSound();
     bindExplorer();
     bindInspector();
     bindAutocomplete();
@@ -3222,6 +3316,6 @@ suite Main PCBA
   }
   // The step language without the page, for the test page's conformance check against the bench bridge's parser.
   window.PLUMB = window.PLUMB || {};
-  window.PLUMB.lang = { parseQty, parseCond, condText, condPass, parseStep, parseDefs, parseScript, serialize, lint, needsOf, subtreeEnd, fmtQty, trimNum, DEFAULT_DEFS, DEFAULT_SCRIPT };
+  window.PLUMB.lang = { parseQty, parseCond, condText, condPass, parseStep, parseDefs, parseScript, serialize, lint, needsOf, subtreeEnd, fmtQty, trimNum, DEFAULT_DEFS, DEFAULT_SCRIPT, DEFAULT_SOUND };
   if (!window.PLUMB_NO_UI) start();
 })();

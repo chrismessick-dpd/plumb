@@ -24,7 +24,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
 - `tests/test.html`: sync tests against `tests/fake-github.js` (copied from Fabcheck), and the conformance check
   against the bridge's parser (`tests/conformance.js`, `corpus.json`, `python.json`), with the app contract's
   examples and target round trip. Serve the tools folder (preview `signoff-suite-alt`, port 8774); the page title
-  becomes PASS, FAIL, or ERROR. 60 tests (the Panel's parser and lint, and reading Fabcheck's demo package, among them). It loads
+  becomes PASS, FAIL, or ERROR. 72 tests (the Panel's and the Sound tab's parsers and lint, and reading Fabcheck's demo package, among them). It loads
   `assets/app.js` with `tests/no-ui.js` first (`PLUMB_NO_UI`), so only `PLUMB.lang` (the parser) comes up.
 - `bridge/`: **the bench bridge** (2026-11-24, Chris: the bridge runs the tests; nothing installed by hand, no VISA).
   `python bridge/run.py` sets up `bridge/.venv` (websockets, pyserial, pinned in `requirements.txt`) and serves the
@@ -98,6 +98,18 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   `plumb.v1.boardpic` (by board id and package sha256) is still kept as the browser's own copy. In the demo, `pdemo7` and `pdemo11` read Fabcheck's made-up packages. The demo
   bench's panel switches the Main PCBA's two relays. The lab (`lab/board-panel.*`) stays as it was. A `nodes A B C` line (2026-12-15) puts a picker in the head for several boards of one design; `{t}` in any line is the
   picked target, kept per list in localStorage `plumb.v1.ui.panelNode`.
+- **The Sound tab** (2026-12-17, Chris: a page to play a board's buzzer, "New Sound tab"). `assets/sound.js`
+  (`window.PlumbSound`: `parse`, `lint`, `mount`, note helpers) draws tune buttons, a piano keyboard (mouse, or the
+  home-row keys A W S E D F T G Y H U J K, with Z and X for octaves, Esc for Stop), a frequency slider and box, the
+  tone's length, a volume slider, Hold (a key sounds while held: length 0, Stop on release), ■ Stop, status pills,
+  and one prepare button. Its text is the bench's own field `bench.sound` (like `bench.panel`: no parser, corpus,
+  contract, or bridge change); the syntax is at the top of `sound.js`. Every control sends an ordinary command step
+  through `sendCommand`, so a CAN target keeps its fence; sends go one at a time, and only the newest tone, length,
+  and volume wait (Stop drops what waits). `playing POINT` reads the tune sounding and lights its button (a number;
+  fractions round, so a flag word ÷256 works). Length, volume, frequency, and Hold are kept per bench in localStorage
+  `plumb.v1.ui.sound`. The demo's MAIN gained a made-up buzzer (`chime`, `tone`, `tone_length`, `volume`, `quiet`,
+  `chime_now`) that the simulated bench plays through the computer's speaker (Web Audio, quiet square waves), and
+  `DEFAULT_SOUND`; a stored demo bench without it is brought up to date. From a file… keeps a file's `sound`.
 - **CAN seq per echo frame** (2026-12-14): the link keeps the last seq sent for each echo frame, so a board answering
   commands on two frames (say a controller's and one of its subsystems') has each counted on its own; the bridge's fallback too.
   **The board's count wins** (2026-12-15): `#seq` is one past the seq the echo frame publishes, never past what was sent,
@@ -114,8 +126,8 @@ Chris, 2026-11-24: a Plumb project is its own thing, stored on GitHub, associate
 project; the page head links the board in Signoff EE (`?project=<id>`).
 
 - **File:** `plumb_data/projects/<id>.json`, `{ schema: 1, id, meta: { name, project, board: { id, name } | null,
-  deleted, updatedAt, updatedBy }, bench: { defs, script, panel?, boardPic? }, summary }` (`panel`, the Panel tab's
-  text, and `boardPic`, its board drawing, only when a bench has them). `bench` is the truth; `summary`
+  deleted, updatedAt, updatedBy }, bench: { defs, script, panel?, sound?, boardPic? }, summary }` (`panel`, the Panel tab's
+  text, `sound`, the Sound tab's, and `boardPic`, its board drawing, only when a bench has them). `bench` is the truth; `summary`
   (`tool: 'plumb'`, counts, board) is derived at write and not kept in the browser.
 - **Browser:** localStorage `plumb.v1.projects`, `bases`, `cache`, `lastSync`; UI prefs `plumb.v1.ui.*`. The demo
   uses `plumb.demo.*` and never syncs. Text-sized documents, so no IndexedDB yet.

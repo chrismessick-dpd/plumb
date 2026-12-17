@@ -578,3 +578,27 @@ body.tb-resizing { cursor: col-resize; user-select: none; }
 .pn-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 12.5px; flex-wrap: wrap; }
 .pn-grow { flex: 1; }
 @media (max-width: 720px) { .pn-tele { padding: 4px 3px; } .pn-spark { display: none; } }
+
+/* ---------- The Sound tab (assets/sound.js): tunes, a keyboard of tones, length, loudness, and Stop ---------- */
+.sd-body { display: grid; gap: 14px; }
+.sd-body[hidden], .sd-card[hidden] { display: none; }
+.sd-card { border: 1px solid var(--hair); border-radius: 10px; padding: 12px 14px; background: var(--bg-raised, var(--bg)); }
+.sd-card h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+.sd-card h3 .tb-dim { font-weight: 400; font-size: 12px; }
+.sd-tunes { display: flex; flex-wrap: wrap; gap: 8px; }
+.sd-tune.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.sd-tune.on::before { content: '♪ '; }
+.sd-piano { position: relative; height: 150px; max-width: 900px; user-select: none; touch-action: none; }
+.sd-key { position: absolute; top: 0; padding: 0; border: 1px solid var(--hair-2); border-radius: 0 0 6px 6px; cursor: pointer; }
+.sd-key.white { height: 100%; background: #fafafa; z-index: 1; display: flex; align-items: flex-end; justify-content: center; }
+.sd-key.white span { font-size: 11px; color: #555; margin-bottom: 6px; pointer-events: none; }
+.sd-key.black { height: 60%; background: #222; border-color: #000; z-index: 2; }
+.sd-key.down { box-shadow: inset 0 -6px 0 var(--accent), inset 0 0 0 2px var(--accent); }
+.sd-key.white.down { background: #dfe9ea; }
+.sd-key.black.down { background: #444; }
+.sd-hold { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12.5px; color: var(--text-2); }
+.sd-grid { display: grid; grid-template-columns: max-content minmax(160px, 420px) 1fr; gap: 10px 12px; align-items: center; font-size: 13px; }
+.sd-grid input[type="range"] { width: 100%; }
+.sd-num { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sd-num input[type="number"] { width: 84px; }
+@media (max-width: 700px) { .sd-grid { grid-template-columns: 1fr; } .sd-piano { height: 120px; } }
