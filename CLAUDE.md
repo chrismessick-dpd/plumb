@@ -24,7 +24,7 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
 - `tests/test.html`: sync tests against `tests/fake-github.js` (copied from Fabcheck), and the conformance check
   against the bridge's parser (`tests/conformance.js`, `corpus.json`, `python.json`), with the app contract's
   examples and target round trip. Serve the tools folder (preview `signoff-suite-alt`, port 8774); the page title
-  becomes PASS, FAIL, or ERROR. 56 tests (the Panel's parser and lint, and reading Fabcheck's demo package, among them). It loads
+  becomes PASS, FAIL, or ERROR. 60 tests (the Panel's parser and lint, and reading Fabcheck's demo package, among them). It loads
   `assets/app.js` with `tests/no-ui.js` first (`PLUMB_NO_UI`), so only `PLUMB.lang` (the parser) comes up.
 - `bridge/`: **the bench bridge** (2026-11-24, Chris: the bridge runs the tests; nothing installed by hand, no VISA).
   `python bridge/run.py` sets up `bridge/.venv` (websockets, pyserial, pinned in `requirements.txt`) and serves the
@@ -79,7 +79,8 @@ Use American English and the serial comma. Chris is colorblind: use the suite's 
   while Arm sending is on, no question each press; Clear is its own step). `assets/panel.js` (`window.PlumbPanel`:
   `parse`, `lint`, `layout`, `mount`) draws the open bench's linked Signoff EE board to scale with each load's
   readings and an On/Off button over its connector, bus readings on input connectors, status pills, All off, and one
-  prepare button. Its text is the bench's own field `bench.panel` (separate from the targets and tests, so neither
+  prepare button, and a Cycle button per load when its `cycle` line names a command (2026-12-16: the board
+  switches the load off, waits, and on again; enabled only while the load is on). Its text is the bench's own field `bench.panel` (separate from the targets and tests, so neither
   parser, the conformance corpus, the contract, nor the bridge sees it); the syntax is at the top of `panel.js`.
   `{n}`, `{n-1}`, `{n+7}` templates; a prepare step is a command step with `if POINT == A|B` and `until … within N s`
   guards, since the step language has no `if`. Readings go through `liveRead`, commands through `sendCommand`, so a

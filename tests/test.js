@@ -134,11 +134,12 @@
       const PP = window.PlumbPanel;
       const sp = PP.parse([
         '# a comment', 'hide J5 P7', 'move P6 below J4 gap 2 mm', 'label J4 48V IN',
-        'load 1..3 at J8.{n}', '  volts PSU.vload{n}', '  is on MAIN.load{n}_on', '  turn on MAIN.load_on {n-1}', '  turn off MAIN.load_off {n-1}', '  clear MAIN.clear_fault {n+7}',
+        'load 1..3 at J8.{n}', '  volts PSU.vload{n}', '  is on MAIN.load{n}_on', '  turn on MAIN.load_on {n-1}', '  turn off MAIN.load_off {n-1}', '  clear MAIN.clear_fault {n+7}', '  cycle MAIN.cycle {n}',
         'bus 48V at J4 MAIN.bus48', 'status Mode MAIN.mode', 'all off MAIN.stop',
         'prepare Enter Maintenance', '  MAIN.maintenance until MAIN.mode == MAINTENANCE within 2 s', '  MAIN.clear if MAIN.state == ABORTED|FAULTED until MAIN.state == STOPPED within 500 ms',
       ].join('\n'));
       ok(!sp.errors.length, 'a panel parses cleanly');
+      ok(sp.loads[1].cycle === 'MAIN.cycle 2', 'a load\'s cycle line becomes its Cycle step', JSON.stringify(sp.loads[1]));
       ok(sp.loads.length === 3 && sp.loads[2].at === 'J8.3' && sp.loads[2].volts === 'PSU.vload3' && sp.loads[0].turnOn === 'MAIN.load_on 0' && sp.loads[1].clear === 'MAIN.clear_fault 9', 'panel loads fill {n}, {n-1}, and {n+7}');
       ok(sp.hide.join() === 'J5,P7' && sp.moves[0].gap === 2 && sp.labels.J4 === '48V IN' && sp.buses[0].point === 'MAIN.bus48' && sp.status[0].label === 'Mode' && sp.allOff === 'MAIN.stop', 'panel hide, move, label, bus, status, and all off');
       const st = sp.prepare.steps;

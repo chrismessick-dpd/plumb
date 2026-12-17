@@ -20,6 +20,7 @@
        at boot MAIN.boot{n}               an At boot box: on when this reads on (a saved setting)
        boot on MAIN.set_boot {n} 1        what ticking it sends; boot off what unticking sends
        boot off MAIN.set_boot {n} 0
+       cycle MAIN.cycle {n}               a Cycle button: the board switches the load off, waits, and on again
      bus 48V at J4 MAIN.bus48           a reading on an input connector
      status Mode MAIN.mode              a reading in the head
      all off MAIN.stop                  All off's step (else every load's turn off)
@@ -38,7 +39,7 @@
 
   // ── The language ──
   const LOAD_KEYS = { volts: 'volts', amps: 'amps', 'is on': 'on', tripped: 'fault', warning: 'warn', 'at boot': 'boot' };
-  const LOAD_CMDS = { 'turn on': 'turnOn', 'turn off': 'turnOff', clear: 'clear', 'boot on': 'bootOn', 'boot off': 'bootOff' };
+  const LOAD_CMDS = { 'turn on': 'turnOn', 'turn off': 'turnOff', clear: 'clear', 'boot on': 'bootOn', 'boot off': 'bootOff', cycle: 'cycle' };
   const POINT = /^[A-Z][A-Z0-9_]*\.[A-Za-z_][\w{}+-]*$/;
 
   function fill(text, n) {
@@ -94,7 +95,7 @@
         if (!block) { err(n, 'An indented line belongs under a load or prepare line'); return; }
         if (block.kind === 'load') {
           const key = Object.keys(LOAD_KEYS).concat(Object.keys(LOAD_CMDS)).sort((a, b) => b.length - a.length).find((k) => t === k || t.startsWith(k + ' '));
-          if (!key) { err(n, 'Can\'t read this load line (volts, amps, is on, tripped, warning, turn on, turn off, clear, at boot, boot on, or boot off)'); return; }
+          if (!key) { err(n, 'Can\'t read this load line (volts, amps, is on, tripped, warning, turn on, turn off, clear, at boot, boot on, boot off, or cycle)'); return; }
           const v = t.slice(key.length).trim();
           if (!v) { err(n, key + ' needs a point or a command'); return; }
           if (LOAD_KEYS[key] && !POINT.test(v)) { err(n, key + ' takes a point, TARGET.name'); return; }
@@ -145,7 +146,7 @@
       const w = 'Load ' + l.n;
       conn(l.at, w);
       ['volts', 'amps', 'on', 'fault', 'warn', 'boot'].forEach((k) => { if (l[k]) pt(l[k], w); });
-      ['turnOn', 'turnOff', 'clear', 'bootOn', 'bootOff'].forEach((k) => { if (l[k]) step(l[k], w); });
+      ['turnOn', 'turnOff', 'clear', 'bootOn', 'bootOff', 'cycle'].forEach((k) => { if (l[k]) step(l[k], w); });
       if ((l.boot || l.bootOn || l.bootOff) && !(l.boot && l.bootOn && l.bootOff)) out.push(w + ': an At boot box needs at boot, boot on, and boot off');
       if (!l.turnOn || !l.turnOff) out.push(w + ': needs turn on and turn off');
       if (!l.on) out.push(w + ': needs is on, the point that says it\'s on');
@@ -219,6 +220,7 @@
       const b = e.target.closest('[data-pn]'); if (!b) return;
       const a = b.dataset.pn;
       if (a === 'toggle') toggle(+b.dataset.n);
+      else if (a === 'cycle') cycle(+b.dataset.n);
       else if (a === 'all-off') allOff();
       else if (a === 'prepare') prepare();
       else if (a === 'edit') { P.editing = !P.editing; drawEditor(); }
@@ -257,7 +259,7 @@
       P.node = P.spec.node;
       P.lay = P.pic ? layout(P.pic, P.spec) : null;
       const keep = P.st; P.st = {};
-      P.spec.loads.forEach((l) => { P.st[l.n] = keep[l.n] || { on: false, fault: false, warn: false, boot: null, bootPending: false, v: null, i: null, pending: false, hist: [] }; });
+      P.spec.loads.forEach((l) => { P.st[l.n] = keep[l.n] || { on: false, fault: false, warn: false, boot: null, bootPending: false, cycling: false, v: null, i: null, pending: false, hist: [] }; });
     }
     function starter() {
       const conns = P.pic ? P.pic.parts.map((p) => p.ref) : [];
@@ -332,6 +334,7 @@
           (tele ? '<div class="pn-tele">' + (l.volts ? '<div class="pn-v" data-v></div>' : '') + (l.amps ? '<div class="pn-i" data-i></div>' : '') +
             (l.amps ? '<svg class="pn-spark" viewBox="0 0 ' + HIST + ' 14" preserveAspectRatio="none"><path data-spark d=""/></svg>' : '') + '</div>' : '<div class="pn-tele pn-tele-flag" data-v></div>') +
           '<button class="pn-btn" data-pn="toggle" data-n="' + l.n + '"></button>' +
+          (l.cycle ? '<button class="pn-cycle" data-pn="cycle" data-n="' + l.n + '">Cycle</button>' : '') +
           (l.boot ? '<label class="pn-boot" title="Load ' + l.n + ' turns on by itself at power-up (a saved setting; ticking it turns nothing on now)"><input type="checkbox" data-pn-boot="' + l.n + '"> At boot</label>' : '') +
           '</div>';
       });
@@ -385,7 +388,7 @@
       const s = P.spec, set = new Set();
       if (!s) return [];
       const add = (x) => { if (x) set.add(String(x).split('.')[0]); };
-      s.loads.forEach((l) => ['volts', 'amps', 'on', 'fault', 'warn', 'turnOn', 'turnOff', 'clear', 'boot', 'bootOn', 'bootOff'].forEach((k) => add(l[k])));
+      s.loads.forEach((l) => ['volts', 'amps', 'on', 'fault', 'warn', 'turnOn', 'turnOff', 'clear', 'boot', 'bootOn', 'bootOff', 'cycle'].forEach((k) => add(l[k])));
       s.buses.forEach((b) => add(b.point)); s.status.forEach((x) => add(x.point)); add(s.allOff);
       if (s.prepare) s.prepare.steps.forEach((x) => add(x.send));
       return [...set];
@@ -408,6 +411,13 @@
       btn.textContent = st.pending ? 'Wait…' : st.fault ? (l.clear ? 'Clear' : '✕') : st.on ? 'On' : 'Off';
       btn.setAttribute('aria-pressed', st.on ? 'true' : 'false');
       btn.title = st.fault ? (l.clear ? 'Load ' + l.n + ' tripped. Clear the fault (it stays off): ' + l.clear : 'Load ' + l.n + ' tripped, and the panel has no clear step') : 'Load ' + l.n + ': ' + (st.on ? l.turnOff : l.turnOn);
+      const cy = el.querySelector('.pn-cycle');
+      if (cy) {
+        cy.textContent = st.cycling ? 'Cycling…' : 'Cycle';
+        // Only an on load: the board's cycle ends by switching the load on, so on an off load it would be a slow On.
+        cy.disabled = st.cycling || st.pending || st.fault || !st.on;
+        cy.title = st.fault ? 'Load ' + l.n + ' tripped: clear it first' : !st.on ? 'Load ' + l.n + ' is off: Cycle is for a load that is on' : 'Load ' + l.n + ': switched off, held off, and on again by the board: ' + l.cycle;
+      }
       const box = el.querySelector('[data-pn-boot]');
       if (box) {
         box.disabled = st.bootPending;
@@ -467,6 +477,14 @@
       st.pending = true; P.lay && P.lay.loads.forEach(paintLoad);
       await send(line, 'Load ' + n);
       st.pending = false; tick();
+    }
+    // The board runs the whole cycle; the send settles at its answer, and the readings show the load go off and on.
+    async function cycle(n) {
+      const l = P.spec.loads.find((x) => x.n === n), st = P.st[n];
+      if (!l || !st || !l.cycle || st.cycling || st.pending) return;
+      st.cycling = true; P.lay && P.lay.loads.forEach(paintLoad);
+      if (await send(l.cycle, 'Load ' + n + ' cycle')) ctx.toast('Load ' + n + ': cycling');
+      st.cycling = false; tick();
     }
     async function setBoot(n, want) {
       const l = P.spec.loads.find((x) => x.n === n), st = P.st[n];
